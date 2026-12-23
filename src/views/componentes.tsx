@@ -24,7 +24,7 @@ export const TarjetaProducto: FC<{ p: Producto }> = ({ p }) => (
 
 export const TarjetaRuta: FC<{ r: Ruta }> = ({ r }) => (
   <a class="tarjeta" href={`/rutas/${r.slug}`}>
-    <span class="etiqueta">{r.fracciones === 'Transversal' ? 'Transversal' : `Fracción ${r.fracciones}`}</span>
+    <span class="etiqueta">{etiquetaFracciones(r.fracciones)}</span>
     <h3>{r.nombre}</h3>
     <p>{r.descripcion}</p>
   </a>
@@ -32,3 +32,6 @@ export const TarjetaRuta: FC<{ r: Ruta }> = ({ r }) => (
 
 export const Error: FC<{ mensaje?: string }> = ({ mensaje }) =>
   mensaje ? <p class="alerta">{mensaje}</p> : null
+
+export const etiquetaFracciones = (f: string) =>
+  f === 'Transversal' ? f : `${/,| y | a /.test(f) ? 'Fracciones' : 'Fracción'} ${f}`
