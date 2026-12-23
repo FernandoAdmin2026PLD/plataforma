@@ -1,6 +1,8 @@
 # Plataforma del instituto de capacitación en PLD
 
-Plataforma propia donde cada sujeto obligado (notarios, corredores, inmobiliarias, contadores, asociaciones civiles, etc.) entra con su cuenta y ve solo lo que le aplica: cursos, talleres, documentos y simuladores. El dueño del proyecto es Fernando; el contenido lo imparte la Mtra. Adriana Angélica Verde Rocha. El nombre del instituto está por definirse (Zippoint o KeyPoint): usa `NOMBRE_INSTITUTO` de `wrangler.jsonc`, nunca lo escribas fijo en el código.
+Plataforma propia donde cada sujeto obligado (notarios, corredores, inmobiliarias, contadores, asociaciones civiles, etc.) entra con su cuenta y ve solo lo que le aplica: cursos, talleres, documentos y simuladores. El dueño del proyecto es Fernando; el contenido lo imparte la Mtra. Adriana Angélica Verde Rocha. El instituto se llama **ZipPoint** (con dos P; "Zip" en azul marino y "Point" en azul), "Instituto de Capacitación y Formación". Usa `NOMBRE_INSTITUTO` de `wrangler.jsonc` en el código.
+
+Colores de marca: azul marino `#0B2545`, azul `#1D6FD8`, naranja `#F2A541` (el punto del logo; solo como acento). Logos en `public/img/`; tipografía de títulos Space Grotesk (en `public/fonts/`).
 
 ## Stack
 
