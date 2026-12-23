@@ -79,3 +79,17 @@ h2{font-size:24px;margin:44px 0 16px;color:var(--marino)}
 .aviso-herramienta{display:flex;flex-direction:column;gap:2px;border:1px solid var(--borde);border-left:5px solid var(--naranja);border-radius:12px;padding:14px 18px;text-decoration:none;color:var(--texto);margin:8px 0 0}
 .aviso-herramienta strong{color:var(--marino);font-family:"Space Grotesk",sans-serif}
 .aviso-herramienta span{color:var(--suave);font-size:15px}
+.cuestionario fieldset{border:1px solid var(--borde);border-radius:14px;padding:12px 18px 6px;margin:0 0 16px}
+.cuestionario legend{font-family:"Space Grotesk",sans-serif;font-weight:700;color:var(--marino);padding:0 6px}
+.cuestionario .opcion{display:flex;gap:12px;align-items:flex-start;font-weight:400;padding:8px 0;cursor:pointer}
+.cuestionario .opcion input{width:20px;height:20px;margin-top:2px;flex:none;accent-color:var(--azul)}
+.cuestionario .opcion small{display:block;color:var(--suave);font-size:14px;margin-top:2px}
+.acciones{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.en-linea{display:inline;margin:0}
+.boton.secundario{background:#fff;color:var(--azul);border:1.5px solid var(--azul)}
+.resultado ul{padding-left:20px}.resultado li{margin:6px 0}
+.boton.secundario:hover{background:var(--azul-claro)}
+.cuestionario .opcion{margin:0;color:var(--texto);font-size:16px}
+.cuestionario .opcion input{padding:0;border-radius:4px}
+.cuestionario .opcion small{font-weight:400}
+.cuestionario fieldset .opcion + .opcion{border-top:1px solid var(--borde)}
