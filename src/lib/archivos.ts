@@ -34,3 +34,32 @@ export async function puedeDescargar(db: D1Database, usuarioId: number, producto
   return !!(await db.prepare('SELECT 1 FROM inscripciones WHERE usuario_id = ? AND producto_id = ? AND (expira_en IS NULL OR expira_en > ?)')
     .bind(usuarioId, productoId, new Date().toISOString()).first())
 }
+
+// ---- Ligas externas ----
+
+export type Enlace = { id: number; producto_id: number; titulo: string; descripcion: string; url: string; orden: number; publicado: number }
+
+export type Material = ({ tipo: 'archivo' } & Archivo) | ({ tipo: 'liga' } & Enlace)
+
+// Solo https y sin credenciales en la URL.
+export function urlValida(texto: string) {
+  try {
+    const u = new URL(texto.trim())
+    return u.protocol === 'https:' && !u.username && !u.password && texto.length <= 500 ? u.toString() : null
+  } catch {
+    return null
+  }
+}
+
+export const dominio = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
+
+// Archivos y ligas publicados de un producto, mezclados por orden.
+export async function materialesDe(db: D1Database, productoId: number): Promise<Material[]> {
+  const [{ results: archivos }, { results: enlaces }] = await Promise.all([
+    db.prepare('SELECT * FROM archivos WHERE producto_id = ? AND publicado = 1').bind(productoId).all<Archivo>(),
+    db.prepare('SELECT * FROM enlaces WHERE producto_id = ? AND publicado = 1').bind(productoId).all<Enlace>(),
+  ])
+  return ordenar([...archivos.map((a) => ({ tipo: 'archivo' as const, ...a })), ...enlaces.map((e) => ({ tipo: 'liga' as const, ...e }))])
+}
+
+export const ordenar = (m: Material[]) => m.sort((a, b) => a.orden - b.orden || (a.tipo === b.tipo ? a.id - b.id : a.tipo === 'archivo' ? -1 : 1))

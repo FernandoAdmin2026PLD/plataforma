@@ -1,8 +1,8 @@
 // Aula: lecciones en video (Cloudflare Stream con URL firmada), avance por lección y constancia en PDF.
 import { Hono } from 'hono'
 import type { Env, Vars, Producto } from '../lib/types'
-import { ListaArchivos } from './descargas'
-import type { Archivo } from '../lib/archivos'
+import { ListaMateriales } from './descargas'
+import { materialesDe } from '../lib/archivos'
 import { pagina, esAdmin, fechaMx, type Ctx } from '../lib/pagina'
 import { urlVideoFirmada } from '../lib/stream'
 import { pdfConstancia, nuevoFolio } from '../lib/constancia'
@@ -32,7 +32,7 @@ async function cargar(c: Ctx, slug: string) {
       .bind(usuario.id, p.id, new Date().toISOString()).first()
     if (!ok) return { redirigir: `/productos/${p.slug}` }
   }
-  const { results: archivos } = await c.env.DB.prepare('SELECT * FROM archivos WHERE producto_id = ? AND publicado = 1 ORDER BY orden, id').bind(p.id).all<Archivo>()
+  const archivos = await materialesDe(c.env.DB, p.id)
   const { results: lecciones } = await c.env.DB.prepare(
     'SELECT id, orden, titulo, descripcion, stream_uid, duracion_seg FROM lecciones WHERE producto_id = ? AND publicada = 1 ORDER BY orden, id'
   ).bind(p.id).all<Leccion>()
@@ -166,7 +166,7 @@ aula.get('/:slug', async (c) => {
           ) : null}
         </>
       )}
-      {archivos.length > 0 && <section class="materiales"><h2>{lecciones.length ? 'Materiales' : 'Tus documentos'}</h2><ListaArchivos archivos={archivos} /></section>}
+      {archivos.length > 0 && <section class="materiales"><h2>{lecciones.length ? 'Materiales' : 'Tus materiales'}</h2><ListaMateriales materiales={archivos} /></section>}
     </section>
   )
 })
