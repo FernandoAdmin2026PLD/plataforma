@@ -1,0 +1,41 @@
+# Plataforma del instituto de capacitación en PLD
+
+Plataforma propia donde cada sujeto obligado (notarios, corredores, inmobiliarias, contadores, asociaciones civiles, etc.) entra con su cuenta y ve solo lo que le aplica: cursos, talleres, documentos y simuladores. El dueño del proyecto es Fernando; el contenido lo imparte la Mtra. Adriana Angélica Verde Rocha. El nombre del instituto está por definirse (Zippoint o KeyPoint): usa `NOMBRE_INSTITUTO` de `wrangler.jsonc`, nunca lo escribas fijo en el código.
+
+## Stack
+
+- Cloudflare Workers con [Hono](https://hono.dev) y JSX del servidor (`hono/jsx`); sin framework de frontend.
+- D1 (SQLite) para datos; migraciones en `migrations/` (la 0002 carga el catálogo inicial).
+- Archivos estáticos en `public/`.
+- Más adelante: R2 (documentos, comprobantes, constancias) y Stream (videos protegidos).
+
+## Comandos
+
+```
+npm install
+npm run db:migrate:local                            # base local con catálogo inicial
+npm run dev                                         # http://localhost:8787
+npm run typecheck
+```
+
+## Convenciones
+
+- Todo el texto visible está en español de México, con trato de "tú".
+- Montos en centavos de MXN (`precio_cent`, `monto_cent`); los precios se muestran "+ IVA".
+- Fechas en ISO 8601 UTC.
+- Contraseñas: PBKDF2-SHA256 (100,000 iteraciones, el máximo en Workers). Nunca guardar contraseñas ni tokens en claro; las sesiones guardan el SHA-256 del token.
+- Toda consulta a D1 con `prepare(...).bind(...)`; nunca concatenar datos del usuario en SQL.
+- Los POST se rechazan si el `Origin` no es el propio sitio; las redirecciones `siguiente` solo aceptan rutas internas.
+- Cambios en ramas, no directo a `main`. Cada cambio de esquema es una migración nueva; no editar migraciones ya aplicadas.
+
+## Reglas del negocio
+
+- No mencionar ni ligar a Zuberd y Asociados con el instituto en el sitio.
+- No mencionar a la expositora como corredora pública (está en licencia) ni como mediadora.
+- Pagos en la fase 1: SPEI con validación manual en el panel de administración; todo se factura.
+
+## Fases
+
+1. Cuentas, catálogo por ruta, venta del curso del GAFI, calculadora de umbrales y cuestionario "¿Me aplica?".
+2. Capacitaciones anuales con constancia, documentos, simulador de certificación, calendario de cumplimiento.
+3. Pago con tarjeta automático, membresías, cuentas para empresas, alertas normativas.

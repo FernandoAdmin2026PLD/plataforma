@@ -1,0 +1,20 @@
+{
+  // Configuración de Cloudflare Workers para la plataforma del instituto.
+  "name": "plataforma-instituto",
+  "main": "src/index.tsx",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./public" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "plataforma-instituto",
+      // Base D1 en la cuenta de Cloudflare del instituto.
+      "database_id": "56223d75-d44b-45f1-8735-08071a449e10",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "NOMBRE_INSTITUTO": "Instituto de Capacitación PLD"
+  }
+}
