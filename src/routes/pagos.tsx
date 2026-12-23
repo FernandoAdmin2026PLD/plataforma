@@ -19,6 +19,7 @@ type Pago = {
   creado_en: string
   titulo: string
   slug: string
+  concepto: string
 }
 
 export const pagos = new Hono<{ Bindings: Env; Variables: Vars }>()
@@ -71,8 +72,10 @@ const DatosBancarios = ({ env }: { env: Env }) =>
 const VistaPago = ({ c, pago, error }: { c: Ctx; pago: Pago; error?: string }) => (
   <section class="ficha">
     <p class="migas"><a href="/mi-cuenta">Mi cuenta</a> › Pago</p>
-    <h1>{pago.titulo}</h1>
-    {pago.estatus === 'validado' && <p class="exito">Tu pago fue validado. Ya tienes acceso desde <a href="/mi-cuenta">Mi cuenta</a>.</p>}
+    <h1>{pago.concepto === 'dc3' ? `DC-3 · ${pago.titulo}` : pago.titulo}</h1>
+    {pago.estatus === 'validado' && (pago.concepto === 'dc3'
+      ? <p class="exito">Tu pago fue validado. La instructora emitirá tu DC-3; podrás descargarla desde <a href={`/aula/${pago.slug}/dc3`}>el aula</a>.</p>
+      : <p class="exito">Tu pago fue validado. Ya tienes acceso desde <a href="/mi-cuenta">Mi cuenta</a>.</p>)}
     {pago.estatus === 'rechazado' && (
       <p class="alerta">No pudimos validar este pago.{pago.nota_admin ? ` Motivo: ${pago.nota_admin}` : ''} Si crees que es un error, contáctanos.</p>
     )}
@@ -127,7 +130,7 @@ pagos.post('/pagos/:id/aviso', async (c) => {
   const u = c.get('usuario')!
   c.executionCtx.waitUntil(
     avisarAdmins(c.env, avisoPagoReportado({
-      origen: new URL(c.req.url).origin, nombre: u.nombre, email: u.email, producto: pago.titulo,
+      origen: new URL(c.req.url).origin, nombre: u.nombre, email: u.email, producto: pago.concepto === 'dc3' ? `DC-3 · ${pago.titulo}` : pago.titulo,
       monto: pesosExactos(pago.monto_cent), referencia, fecha,
     }))
   )
@@ -136,7 +139,7 @@ pagos.post('/pagos/:id/aviso', async (c) => {
 
 export const listarPagosUsuario = (db: D1Database, usuarioId: number) =>
   db.prepare(
-    `SELECT pg.id, pg.monto_cent, pg.estatus, pg.reportado_en, p.titulo FROM pagos pg JOIN productos p ON p.id = pg.producto_id
+    `SELECT pg.id, pg.monto_cent, pg.estatus, pg.reportado_en, CASE WHEN pg.concepto = 'dc3' THEN 'DC-3 · ' || p.titulo ELSE p.titulo END titulo FROM pagos pg JOIN productos p ON p.id = pg.producto_id
      WHERE pg.usuario_id = ? AND pg.estatus != 'validado' ORDER BY pg.creado_en DESC`
   ).bind(usuarioId).all<{ id: number; monto_cent: number; estatus: string; reportado_en: string | null; titulo: string }>()
 

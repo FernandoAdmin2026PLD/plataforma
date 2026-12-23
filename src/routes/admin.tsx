@@ -4,6 +4,7 @@ import type { Env, Vars } from '../lib/types'
 import { pesos, pesosExactos } from '../lib/types'
 import { pagina, esAdmin, fechaMx, isoDesdeMx, mxDesdeIso } from '../lib/pagina'
 import { streamConfigurado } from '../lib/stream'
+import { respuestaPdfDC3 } from './aula'
 import type { Ruta } from '../lib/types'
 
 export const admin = new Hono<{ Bindings: Env; Variables: Vars }>()
@@ -22,6 +23,7 @@ export const Menu = ({ activo }: { activo: string }) => (
       ['/admin/productos', 'Productos'],
       ['/admin/preguntas', 'Preguntas'],
       ['/admin/alertas', 'Alertas'],
+      ['/admin/dc3', 'DC-3'],
     ].map(([href, txt]) => (
       <a href={href} class={activo === href ? 'activo' : ''}>{txt}</a>
     ))}
@@ -39,7 +41,7 @@ admin.get('/', async (c) => {
   const estatus = ['pendiente', 'validado', 'rechazado'].includes(filtro) ? filtro : 'pendiente'
   const { results } = await c.env.DB.prepare(
     `SELECT pg.id, pg.monto_cent, pg.estatus, pg.referencia, pg.fecha_reportada, pg.reportado_en, pg.creado_en, pg.validado_en, pg.nota_admin,
-            u.nombre, u.email, p.titulo
+            u.nombre, u.email, CASE WHEN pg.concepto = 'dc3' THEN 'DC-3 · ' || p.titulo ELSE p.titulo END titulo
      FROM pagos pg JOIN usuarios u ON u.id = pg.usuario_id JOIN productos p ON p.id = pg.producto_id
      WHERE pg.estatus = ? ORDER BY pg.reportado_en IS NULL, pg.reportado_en DESC, pg.creado_en DESC LIMIT 200`
   ).bind(estatus).all<FilaPago>()
@@ -101,9 +103,14 @@ admin.get('/', async (c) => {
 
 admin.post('/pagos/:id/validar', async (c) => {
   const id = Number(c.req.param('id'))
-  const pago = await c.env.DB.prepare("SELECT id, usuario_id, producto_id FROM pagos WHERE id = ? AND estatus = 'pendiente'")
-    .bind(id).first<{ id: number; usuario_id: number; producto_id: number }>()
-  if (pago) {
+  const pago = await c.env.DB.prepare("SELECT id, usuario_id, producto_id, concepto FROM pagos WHERE id = ? AND estatus = 'pendiente'")
+    .bind(id).first<{ id: number; usuario_id: number; producto_id: number; concepto: string }>()
+  if (pago?.concepto === 'dc3') {
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE pagos SET estatus = 'validado', validado_en = ? WHERE id = ?").bind(new Date().toISOString(), id),
+      c.env.DB.prepare("UPDATE dc3_solicitudes SET estatus = 'pagada' WHERE pago_id = ? AND estatus = 'por_pagar'").bind(id),
+    ])
+  } else if (pago) {
     await c.env.DB.batch([
       c.env.DB.prepare("UPDATE pagos SET estatus = 'validado', validado_en = ? WHERE id = ?").bind(new Date().toISOString(), id),
       c.env.DB.prepare('INSERT OR IGNORE INTO inscripciones (usuario_id, producto_id, pago_id) VALUES (?, ?, ?)')
@@ -200,7 +207,7 @@ admin.post('/productos/:id/publicar', async (c) => {
 
 type ProductoEdit = {
   id?: number; slug?: string; tipo: string; titulo: string; resumen: string; descripcion: string; expositor: string
-  precio_cent: number; gratuito: number; con_constancia: number; fecha_evento: string | null; duracion_horas: number | null; examen_preguntas: number; examen_minimo: number; publicado?: number; rutas: number[]
+  precio_cent: number; gratuito: number; con_constancia: number; fecha_evento: string | null; duracion_horas: number | null; examen_preguntas: number; examen_minimo: number; dc3_precio_cent: number | null; dc3_area_tematica: string; publicado?: number; rutas: number[]
 }
 
 const TIPOS = [['curso', 'Curso'], ['taller', 'Taller en vivo'], ['documento', 'Documento'], ['simulador', 'Simulador'], ['membresia', 'Membresía']]
@@ -225,6 +232,10 @@ const FormProducto = ({ p, rutas, error }: { p: ProductoEdit; rutas: Ruta[]; err
     <div class="dos-columnas">
       <label>Preguntas del examen<input name="examen_preguntas" inputmode="numeric" value={String(p.examen_preguntas)} /></label>
       <label>Calificación mínima para aprobar (%)<input name="examen_minimo" inputmode="numeric" value={String(p.examen_minimo)} /></label>
+    </div>
+    <div class="dos-columnas">
+      <label>Precio de la DC-3 en pesos, antes de IVA (vacío = no se ofrece)<input name="dc3_precio" inputmode="decimal" value={p.dc3_precio_cent !== null ? String(p.dc3_precio_cent / 100) : ''} /></label>
+      <label>Área temática para la DC-3 (catálogo de la STPS)<input name="dc3_area_tematica" maxlength={120} value={p.dc3_area_tematica} placeholder="Clave y nombre del área temática" /></label>
     </div>
     <fieldset class="rutas-producto">
       <legend>Rutas donde aparece</legend>
@@ -254,6 +265,8 @@ async function leerFormulario(c: any): Promise<{ p: ProductoEdit; error?: string
   const fechaTxt = uno('fecha_evento')
   const horasTxt = uno('duracion_horas').replace(',', '.')
   const horas = horasTxt ? Number(horasTxt) : null
+  const dc3Txt = uno('dc3_precio').replace(/[$,\s]/g, '')
+  const dc3 = dc3Txt ? Number(dc3Txt) : null
   const nPreg = Number(uno('examen_preguntas') || 10)
   const minimo = Number(uno('examen_minimo') || 80)
   const p: ProductoEdit = {
@@ -269,11 +282,15 @@ async function leerFormulario(c: any): Promise<{ p: ProductoEdit; error?: string
     duracion_horas: horas !== null && Number.isFinite(horas) && horas > 0 && horas <= 500 ? Math.round(horas * 10) / 10 : null,
     examen_preguntas: Number.isInteger(nPreg) && nPreg >= 1 && nPreg <= 100 ? nPreg : -1,
     examen_minimo: Number.isInteger(minimo) && minimo >= 1 && minimo <= 100 ? minimo : -1,
+    dc3_precio_cent: dc3 === null ? null : Number.isFinite(dc3) && dc3 > 0 && dc3 < 1000000 ? Math.round(dc3 * 100) : -1,
+    dc3_area_tematica: uno('dc3_area_tematica').slice(0, 120),
     rutas: rutasRaw.map((x: unknown) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0),
   }
   if (!p.titulo) return { p, error: 'Escribe el título.' }
   if (p.examen_preguntas < 0) return { p: { ...p, examen_preguntas: 10 }, error: 'Las preguntas del examen deben ser un número entre 1 y 100.' }
   if (p.examen_minimo < 0) return { p: { ...p, examen_minimo: 80 }, error: 'La calificación mínima debe ser un número entre 1 y 100.' }
+  if (p.dc3_precio_cent === -1) return { p: { ...p, dc3_precio_cent: null }, error: 'Escribe un precio válido para la DC-3 o déjalo vacío.' }
+  if (p.dc3_precio_cent !== null && !p.con_constancia) return { p, error: 'La DC-3 solo se ofrece en productos con constancia (requiere aprobar el examen).' }
   if (p.precio_cent < 0 || p.precio_cent > 100000000) return { p: { ...p, precio_cent: 0 }, error: 'Escribe un precio válido en pesos, por ejemplo 980.' }
   if (p.gratuito && p.precio_cent > 0) return { p, error: 'Un producto gratuito no puede tener precio. Quita el precio o desmarca "Es gratuito".' }
   if (fechaTxt && !p.fecha_evento) return { p, error: 'La fecha no es válida.' }
@@ -288,7 +305,7 @@ const guardarRutas = (db: D1Database, id: number, rutas: number[]) => [
 
 admin.get('/productos/nuevo', async (c) => {
   const { results: rutas } = await leerRutas(c.env.DB)
-  const p: ProductoEdit = { tipo: 'curso', titulo: '', resumen: '', descripcion: '', expositor: 'Mtra. Adriana Angélica Verde Rocha', precio_cent: 0, gratuito: 0, con_constancia: 0, fecha_evento: null, duracion_horas: null, examen_preguntas: 10, examen_minimo: 80, rutas: rutas.map((r) => r.id) }
+  const p: ProductoEdit = { tipo: 'curso', titulo: '', resumen: '', descripcion: '', expositor: 'Mtra. Adriana Angélica Verde Rocha', precio_cent: 0, gratuito: 0, con_constancia: 0, fecha_evento: null, duracion_horas: null, examen_preguntas: 10, examen_minimo: 80, dc3_precio_cent: null, dc3_area_tematica: '', rutas: rutas.map((r) => r.id) }
   return pagina(c, 'Nuevo producto', <><h1>Nuevo producto</h1><Menu activo="/admin/productos" /><FormProducto p={p} rutas={rutas} /></>)
 })
 
@@ -299,9 +316,9 @@ admin.post('/productos/nuevo', async (c) => {
   let slug = slugDe(p.titulo)
   if (await c.env.DB.prepare('SELECT 1 FROM productos WHERE slug = ?').bind(slug).first()) slug = `${slug}-${Date.now().toString(36)}`
   const res = await c.env.DB.prepare(
-    `INSERT INTO productos (slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, publicado)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
-  ).bind(slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, p.examen_preguntas, p.examen_minimo).run()
+    `INSERT INTO productos (slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, dc3_precio_cent, dc3_area_tematica, publicado)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+  ).bind(slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, p.examen_preguntas, p.examen_minimo, p.dc3_precio_cent, p.dc3_area_tematica).run()
   const id = Number(res.meta.last_row_id)
   await c.env.DB.batch(guardarRutas(c.env.DB, id, p.rutas))
   return c.redirect('/admin/productos')
@@ -310,7 +327,7 @@ admin.post('/productos/nuevo', async (c) => {
 admin.get('/productos/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const fila = await c.env.DB.prepare(
-    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, publicado FROM productos WHERE id = ?'
+    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, dc3_precio_cent, dc3_area_tematica, publicado FROM productos WHERE id = ?'
   ).bind(id).first<Omit<ProductoEdit, 'rutas'>>()
   if (!fila) return pagina(c, 'No encontrado', <h1>Producto no encontrado</h1>, 404)
   const { results: rutas } = await leerRutas(c.env.DB)
@@ -331,8 +348,8 @@ admin.post('/productos/:id', async (c) => {
   if (actual.publicado && p.precio_cent === 0 && !p.gratuito) return fallo('Este producto está publicado: no puede quedar con precio $0 si no es gratuito.')
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE productos SET tipo = ?, titulo = ?, resumen = ?, descripcion = ?, expositor = ?, precio_cent = ?, gratuito = ?, con_constancia = ?, fecha_evento = ?, duracion_horas = ?, examen_preguntas = ?, examen_minimo = ? WHERE id = ?`
-    ).bind(p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, p.examen_preguntas, p.examen_minimo, id),
+      `UPDATE productos SET tipo = ?, titulo = ?, resumen = ?, descripcion = ?, expositor = ?, precio_cent = ?, gratuito = ?, con_constancia = ?, fecha_evento = ?, duracion_horas = ?, examen_preguntas = ?, examen_minimo = ?, dc3_precio_cent = ?, dc3_area_tematica = ? WHERE id = ?`
+    ).bind(p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, p.examen_preguntas, p.examen_minimo, p.dc3_precio_cent, p.dc3_area_tematica, id),
     ...guardarRutas(c.env.DB, id, p.rutas),
   ])
   return c.redirect('/admin/productos')
@@ -706,4 +723,111 @@ admin.post('/lecciones/:id/publicar', async (c) => {
   if (!l) return c.notFound()
   await c.env.DB.prepare('UPDATE lecciones SET publicada = ? WHERE id = ?').bind(publicada, id).run()
   return c.redirect(`/admin/productos/${l.producto_id}/lecciones`)
+})
+
+// ---------- DC-3 ----------
+
+type FilaDC3 = {
+  id: number; usuario_id: number; producto_id: number; apellido_paterno: string; apellido_materno: string; nombres: string; curp: string
+  ocupacion: string; puesto: string; empresa: string; rfc_empresa: string; mas_de_50: number; estatus: 'por_pagar' | 'pagada' | 'emitida' | 'rechazada'
+  nota_admin: string | null; periodo_de: string | null; periodo_a: string | null; emitida_en: string | null; pago_id: number | null
+  creado_en: string; titulo: string; email: string; duracion_horas: number | null; dc3_area_tematica: string; fecha_evento: string | null
+}
+
+const ETIQ_DC3: Record<FilaDC3['estatus'], string> = { por_pagar: 'Por pagar', pagada: 'Por emitir', emitida: 'Emitida', rechazada: 'Por corregir' }
+
+const leerDC3 = (db: D1Database, id: number) => db.prepare(
+  `SELECT s.*, p.titulo, p.duracion_horas, p.dc3_area_tematica, p.fecha_evento, u.email
+   FROM dc3_solicitudes s JOIN productos p ON p.id = s.producto_id JOIN usuarios u ON u.id = s.usuario_id WHERE s.id = ?`
+).bind(id).first<FilaDC3>()
+
+// Periodo de ejecución: del evento en vivo o de la inscripción, hasta la aprobación del examen.
+async function periodoDC3(db: D1Database, s: FilaDC3) {
+  const ins = await db.prepare('SELECT creado_en FROM inscripciones WHERE usuario_id = ? AND producto_id = ?').bind(s.usuario_id, s.producto_id).first<{ creado_en: string }>()
+  const ex = await db.prepare('SELECT MIN(terminado_en) t FROM examenes_curso WHERE usuario_id = ? AND producto_id = ? AND aprobado = 1').bind(s.usuario_id, s.producto_id).first<{ t: string | null }>()
+  const de = s.fecha_evento ?? ins?.creado_en ?? s.creado_en
+  const a = ex?.t ?? new Date().toISOString()
+  return { de, a: a < de ? de : a }
+}
+
+admin.get('/dc3', async (c) => {
+  const filtro = c.req.query('estatus') ?? 'pagada'
+  const estatus = ['por_pagar', 'pagada', 'emitida', 'rechazada'].includes(filtro) ? filtro : 'pagada'
+  const { results } = await c.env.DB.prepare(
+    `SELECT s.id, s.apellido_paterno, s.apellido_materno, s.nombres, s.empresa, s.estatus, s.creado_en, s.emitida_en, p.titulo
+     FROM dc3_solicitudes s JOIN productos p ON p.id = s.producto_id WHERE s.estatus = ? ORDER BY s.creado_en DESC LIMIT 300`
+  ).bind(estatus).all<FilaDC3>()
+  const faltaAgente = !c.env.STPS_AGENTE || !c.env.STPS_INSTRUCTOR
+  return pagina(c, 'DC-3', <>
+    <h1>Solicitudes de DC-3</h1>
+    <Menu activo="/admin/dc3" />
+    {faltaAgente && <p class="error">Faltan los datos del agente capacitador (STPS_AGENTE y STPS_INSTRUCTOR en la configuración). Sin ellos no se pueden emitir DC-3.</p>}
+    <p class="filtros">{(['pagada', 'por_pagar', 'rechazada', 'emitida'] as const).map((e) => <a href={`/admin/dc3?estatus=${e}`} class={e === estatus ? 'activo' : ''}>{ETIQ_DC3[e]}</a>)}</p>
+    {results.length === 0 ? <p>No hay solicitudes en este estado.</p> : (
+      <div class="tabla-scroll"><table class="tabla">
+        <thead><tr><th>Trabajador</th><th>Empresa</th><th>Curso</th><th>Fecha</th><th></th></tr></thead>
+        <tbody>{results.map((r) => (
+          <tr><td>{`${r.apellido_paterno} ${r.apellido_materno} ${r.nombres}`}</td><td>{r.empresa}</td><td>{r.titulo}</td>
+            <td>{fechaMx(r.emitida_en ?? r.creado_en)}</td><td><a href={`/admin/dc3/${r.id}`}>Revisar</a></td></tr>
+        ))}</tbody>
+      </table></div>
+    )}
+  </>)
+})
+
+admin.get('/dc3/:id', async (c) => {
+  const s = await leerDC3(c.env.DB, Number(c.req.param('id')))
+  if (!s) return pagina(c, 'No encontrada', <h1>Solicitud no encontrada</h1>, 404)
+  const faltaAgente = !c.env.STPS_AGENTE || !c.env.STPS_INSTRUCTOR
+  const filas: [string, string][] = [
+    ['Trabajador', `${s.apellido_paterno} ${s.apellido_materno} ${s.nombres}`], ['CURP', s.curp], ['Ocupación específica', s.ocupacion],
+    ['Puesto', s.puesto || '—'], ['Empresa', s.empresa], ['RFC', s.rfc_empresa], ['Más de 50 trabajadores', s.mas_de_50 ? 'Sí' : 'No'],
+    ['Curso', s.titulo], ['Duración', s.duracion_horas ? `${s.duracion_horas} horas` : 'Sin capturar'], ['Área temática', s.dc3_area_tematica || 'Sin capturar'],
+    ['Correo del alumno', s.email], ['Estado', ETIQ_DC3[s.estatus]],
+  ]
+  const incompleto = !s.duracion_horas || !s.dc3_area_tematica
+  return pagina(c, 'Revisar DC-3', <>
+    <h1>Revisar DC-3</h1>
+    <Menu activo="/admin/dc3" />
+    <table class="tabla tabla-umbrales"><tbody>{filas.map(([k, v]) => <tr><th>{k}</th><td>{v}</td></tr>)}</tbody></table>
+    <p class="acciones"><a class="boton secundario" href={`/admin/dc3/${s.id}/vista.pdf`}>Ver vista previa (PDF)</a></p>
+    {s.estatus === 'pagada' && (
+      <>
+        {(faltaAgente || incompleto) && <p class="error">Antes de emitir: {faltaAgente ? 'configura los datos del agente capacitador. ' : ''}{incompleto ? 'captura la duración y el área temática del curso en el producto.' : ''}</p>}
+        <form method="post" action={`/admin/dc3/${s.id}/emitir`} class="en-linea"><button class="boton" disabled={faltaAgente || incompleto}>Emitir DC-3</button></form>
+      </>
+    )}
+    {(s.estatus === 'pagada' || s.estatus === 'por_pagar') && (
+      <form method="post" action={`/admin/dc3/${s.id}/rechazar`} class="formulario formulario-ancho">
+        <label>Pedir corrección al alumno (explica qué dato está mal)<input name="nota" required maxlength={200} /></label>
+        <button class="boton-secundario">Pedir corrección</button>
+      </form>
+    )}
+    {s.estatus === 'por_pagar' && <p class="leyenda">El pago se valida en Panel → Pagos; al validarlo, la solicitud pasa a "Por emitir".</p>}
+  </>)
+})
+
+admin.get('/dc3/:id/vista.pdf', async (c) => {
+  const s = await leerDC3(c.env.DB, Number(c.req.param('id')))
+  if (!s) return c.notFound()
+  const per = s.periodo_de && s.periodo_a ? { de: s.periodo_de, a: s.periodo_a } : await periodoDC3(c.env.DB, s)
+  return respuestaPdfDC3(c, { ...s, periodo_de: per.de, periodo_a: per.a }, s)
+})
+
+admin.post('/dc3/:id/emitir', async (c) => {
+  const s = await leerDC3(c.env.DB, Number(c.req.param('id')))
+  if (!s || s.estatus !== 'pagada') return c.redirect('/admin/dc3')
+  if (!c.env.STPS_AGENTE || !c.env.STPS_INSTRUCTOR || !s.duracion_horas || !s.dc3_area_tematica) return c.redirect(`/admin/dc3/${s.id}`)
+  const per = await periodoDC3(c.env.DB, s)
+  await c.env.DB.prepare("UPDATE dc3_solicitudes SET estatus = 'emitida', emitida_en = ?, periodo_de = ?, periodo_a = ? WHERE id = ? AND estatus = 'pagada'")
+    .bind(new Date().toISOString(), per.de, per.a, s.id).run()
+  return c.redirect('/admin/dc3?estatus=emitida')
+})
+
+admin.post('/dc3/:id/rechazar', async (c) => {
+  const nota = String((await c.req.parseBody()).nota ?? '').trim().slice(0, 200)
+  if (!nota) return c.redirect(`/admin/dc3/${c.req.param('id')}`)
+  await c.env.DB.prepare("UPDATE dc3_solicitudes SET estatus = 'rechazada', nota_admin = ? WHERE id = ? AND estatus IN ('pagada', 'por_pagar')")
+    .bind(nota, Number(c.req.param('id'))).run()
+  return c.redirect('/admin/dc3?estatus=rechazada')
 })

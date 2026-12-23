@@ -33,6 +33,10 @@
     // Cloudflare Stream: subdominio customer-XXXX y id de la llave de firma.
     // La llave privada (jwk en base64) va como secreto: npx wrangler secret put STREAM_JWK
     "STREAM_CUSTOMER_CODE": "",
-    "STREAM_KEY_ID": ""
+    "STREAM_KEY_ID": "",
+    // DC-3: datos del agente capacitador externo (registro personal ante la STPS) y del instructor.
+    // Formato usual: "APELLIDOS NOMBRE - RFC-registro". Sin estos datos no se pueden emitir DC-3.
+    "STPS_AGENTE": "",
+    "STPS_INSTRUCTOR": ""
   }
 }
