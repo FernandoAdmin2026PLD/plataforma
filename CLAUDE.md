@@ -41,8 +41,13 @@ npm run typecheck
 
 - Calculadora de umbrales en `/herramientas/umbrales`; los umbrales por fracción están en `src/lib/umbrales.ts` (fuente: folleto general del SAT, con la reforma de 2025).
 - Cuestionario en `/herramientas/me-aplica` (`src/lib/me-aplica.ts`), calendario de avisos en `/herramientas/calendario` (`src/lib/calendario.ts`, con descarga .ics) y multas en `/herramientas/multas` (`src/lib/multas.ts`, Arts. 53 y 54).
+- Checklist en `/herramientas/checklist` (`src/lib/checklist.ts`; los `id` de los puntos se guardan en `checklist_avance`, no cambiarlos). Simulador en `/herramientas/simulador` (`src/routes/simulador.tsx`): práctica gratis de 5 preguntas y examen completo de 20 para quien está inscrito en `simulador-certificacion` o es admin; el banco de preguntas se administra en `/admin/preguntas`. Novedades normativas en `/novedades`, administradas en `/admin/alertas` (sin rutas ligadas = aplica a todos).
 - **Cada enero** la UIF publica el calendario oficial de avisos: actualizar `AÑO` e `INHABILES` en `src/lib/calendario.ts` y revisar que coincidan las fechas.
 - **Cada 1 de febrero** cambia la UMA: actualizar `UMA_DIARIA` y `UMA_VIGENCIA` en `wrangler.jsonc` con lo que publique el INEGI en el DOF en enero.
+
+## Productos
+
+- Se editan en `/admin/productos` (textos, precio, fecha del evento en hora del centro de México, constancia y rutas). Un producto con precio $0 solo se publica si está marcado como gratuito (`gratuito = 1`).
 
 ## Reglas del negocio
 

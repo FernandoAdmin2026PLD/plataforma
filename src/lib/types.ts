@@ -39,6 +39,7 @@ export type Producto = {
   expositor: string
   precio_cent: number
   con_constancia: number
+  fecha_evento: string | null
 }
 
 export type Vars = { usuario: Usuario | null }

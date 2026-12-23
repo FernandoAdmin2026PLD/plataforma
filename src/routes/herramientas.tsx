@@ -7,6 +7,8 @@ import { MODALIDADES, evaluar, enPesos, type Umbral, type Modalidad } from '../l
 import { SECCIONES, PREGUNTAS, rutaSugerida } from '../lib/me-aplica'
 import { AÑO, MESES, MESES_A_CONFIRMAR, INHABILES, GRUPOS, grupoDeDigito, calendarioAnual, fechaLarga, ics } from '../lib/calendario'
 import { CONDUCTAS, RANGOS, rangoEnPesos } from '../lib/multas'
+import { GRUPOS_CHECKLIST, puntosDeRuta } from '../lib/checklist'
+import { simulador } from './simulador'
 import type { Ruta } from '../lib/types'
 
 export const herramientas = new Hono<{ Bindings: Env; Variables: Vars }>()
@@ -37,6 +39,16 @@ herramientas.get('/', (c) =>
           <span class="etiqueta">Calendario</span>
           <h3>Calendario de avisos {AÑO}</h3>
           <p>Tu fecha para presentar avisos cada mes según el sexto dígito de tu RFC, con recordatorios para tu celular.</p>
+        </a>
+        <a class="tarjeta" href="/herramientas/checklist">
+          <span class="etiqueta">Checklist</span>
+          <h3>Checklist de obligaciones</h3>
+          <p>Revisa punto por punto si cumples: alta, expedientes, avisos y control interno. Con tu cuenta se guarda tu avance.</p>
+        </a>
+        <a class="tarjeta" href="/herramientas/simulador">
+          <span class="etiqueta">Simulador</span>
+          <h3>Simulador de examen</h3>
+          <p>Practica con preguntas tipo examen sobre la Ley Antilavado y revisa la explicación de cada respuesta.</p>
         </a>
         <a class="tarjeta" href="/herramientas/multas">
           <span class="etiqueta">Calculadora</span>
@@ -384,3 +396,93 @@ herramientas.get('/multas', (c) => {
     </section>
   )
 })
+
+herramientas.get('/checklist', async (c) => {
+  const usuario = c.get('usuario')
+  const { results: rutas } = await c.env.DB.prepare('SELECT id, slug, nombre FROM rutas ORDER BY orden').all<{ id: number; slug: string; nombre: string }>()
+  const deUsuario = usuario?.ruta_id ? rutas.find((r) => r.id === usuario.ruta_id)?.slug ?? null : null
+  const pedida = c.req.query('ruta')
+  const ruta = rutas.find((r) => r.slug === pedida)?.slug ?? deUsuario
+  const puntos = puntosDeRuta(ruta)
+  const marcados = new Set<string>()
+  if (usuario) {
+    const { results } = await c.env.DB.prepare('SELECT item_id FROM checklist_avance WHERE usuario_id = ?').bind(usuario.id).all<{ item_id: string }>()
+    results.forEach((r) => marcados.add(r.item_id))
+  }
+  const hechos = puntos.filter((p) => marcados.has(p.id)).length
+  const avance = puntos.length ? Math.round((hechos / puntos.length) * 100) : 0
+  const guardado = c.req.query('guardado') === '1'
+
+  return pagina(
+    c,
+    'Checklist de obligaciones',
+    <section class="calculadora">
+      <p class="migas"><a href="/herramientas">Herramientas</a> › Checklist de obligaciones</p>
+      <h1>Checklist de obligaciones</h1>
+      <p class="resumen">Marca lo que ya cumples. Lo que quede sin marcar es tu lista de pendientes.</p>
+
+      <form method="get" action="/herramientas/checklist" class="formulario formulario-ancho fila">
+        <label>Tu actividad
+          <select name="ruta">
+            <option value="">Solo obligaciones generales</option>
+            {rutas.map((r) => <option value={r.slug} selected={r.slug === ruta}>{r.nombre}</option>)}
+          </select>
+        </label>
+        <button type="submit" class="boton secundario">Cambiar</button>
+      </form>
+
+      {usuario && (
+        <div class="avance">
+          <div class="progreso"><span style={`width:${avance}%`}></span></div>
+          <p><strong>{hechos} de {puntos.length}</strong> puntos cumplidos ({avance}%){guardado ? ' · Avance guardado.' : ''}</p>
+        </div>
+      )}
+
+      <form method="post" action="/herramientas/checklist" class="formulario formulario-ancho cuestionario">
+        <input type="hidden" name="ruta" value={ruta ?? ''} />
+        {GRUPOS_CHECKLIST.map((g) => {
+          const delGrupo = puntos.filter((p) => p.grupo === g)
+          if (!delGrupo.length) return null
+          return (
+            <fieldset>
+              <legend>{g}</legend>
+              {delGrupo.map((p) => (
+                <label class="opcion">
+                  <input type="checkbox" name="hecho" value={p.id} checked={marcados.has(p.id)} />
+                  <span>
+                    {p.texto}
+                    {(p.detalle || p.fundamento) && <small>{[p.detalle, p.fundamento && `Fundamento: ${p.fundamento}.`].filter(Boolean).join(' ')}</small>}
+                    {p.enlace && <small><a href={p.enlace.href}>{p.enlace.texto} →</a></small>}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )
+        })}
+        {usuario
+          ? <button type="submit" class="boton">Guardar mi avance</button>
+          : <div class="cta"><p><strong>¿Quieres guardar tu avance?</strong> Crea tu cuenta gratis y regresa cuando quieras a revisar tus pendientes.</p>
+              <a class="boton" href={`/registro?siguiente=${encodeURIComponent('/herramientas/checklist' + (ruta ? `?ruta=${ruta}` : ''))}${ruta ? `&ruta=${ruta}` : ''}`}>Crear mi cuenta gratis</a></div>}
+      </form>
+
+      <p class="leyenda">Lista orientativa basada en la LFPIORPI vigente (reforma de julio de 2025) y en el minisitio de Actividades Vulnerables del SAT. No sustituye la revisión de tu caso.</p>
+    </section>
+  )
+})
+
+herramientas.post('/checklist', async (c) => {
+  const usuario = c.get('usuario')
+  if (!usuario) return c.redirect('/entrar?siguiente=/herramientas/checklist')
+  const f = await c.req.parseBody({ all: true })
+  const ruta = String(f.ruta ?? '')
+  const validos = new Set(puntosDeRuta(ruta || null).map((p) => p.id))
+  const lista = (f.hecho === undefined ? [] : Array.isArray(f.hecho) ? f.hecho : [f.hecho]).map(String).filter((id) => validos.has(id))
+  const ids = [...validos]
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM checklist_avance WHERE usuario_id = ? AND item_id IN (${ids.map(() => '?').join(',')})`).bind(usuario.id, ...ids),
+    ...lista.map((id) => c.env.DB.prepare('INSERT OR IGNORE INTO checklist_avance (usuario_id, item_id) VALUES (?, ?)').bind(usuario.id, id)),
+  ])
+  return c.redirect(`/herramientas/checklist?guardado=1${ruta ? `&ruta=${encodeURIComponent(ruta)}` : ''}`)
+})
+
+herramientas.route('/simulador', simulador)
