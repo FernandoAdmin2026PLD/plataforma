@@ -65,6 +65,7 @@ npm run typecheck
 
 - Archivos en R2 (binding `ARCHIVOS`, `src/lib/archivos.ts`), ligados a un producto (documentos o materiales de un curso). Se suben en `/admin/productos/:id/archivos` (PDF, Word, Excel, PowerPoint, ZIP; hasta 50 MB), con título, orden y publicado; borrar exige confirmar y elimina también el objeto en R2.
 - Descarga en `/descargas/:id` solo para inscritos vigentes o admin (`Cache-Control: private, no-store`); cada descarga queda en `descargas`. El alumno ve sus documentos en el aula y en `/biblioteca`.
+- Ligas externas (tabla `enlaces`, solo https) en la misma página del panel ("Materiales"): para normas que se consultan en su fuente oficial, como las Recomendaciones del GAFI (no se suben PDF de terceros con derechos reservados). Archivos y ligas se muestran juntos por `orden` (`materialesDe` en `src/lib/archivos.ts`).
 - Bucket `zippoint-archivos` (privado, sin dominio público), conectado en `wrangler.jsonc` como `ARCHIVOS`. En local, wrangler lo simula.
 
 ## Contraseñas

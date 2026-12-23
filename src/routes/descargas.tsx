@@ -2,7 +2,7 @@
 import { Hono } from 'hono'
 import type { Env, Vars } from '../lib/types'
 import { pagina, esAdmin } from '../lib/pagina'
-import { puedeDescargar, r2Listo, nombreSeguro, etiquetaTipo, tamanoLegible, type Archivo } from '../lib/archivos'
+import { puedeDescargar, r2Listo, nombreSeguro, etiquetaTipo, tamanoLegible, dominio, ordenar, type Archivo, type Enlace, type Material } from '../lib/archivos'
 
 export const descargas = new Hono<{ Bindings: Env; Variables: Vars }>()
 
@@ -31,15 +31,17 @@ descargas.get('/descargas/:id', async (c) => {
   })
 })
 
-export const ListaArchivos = ({ archivos }: { archivos: Archivo[] }) => (
+export const ListaMateriales = ({ materiales }: { materiales: Material[] }) => (
   <ul class="archivos">
-    {archivos.map((a) => (
+    {materiales.map((m) => (
       <li>
         <div>
-          <a href={`/descargas/${a.id}`}><strong>{a.titulo}</strong></a>
-          {a.descripcion && <p>{a.descripcion}</p>}
+          {m.tipo === 'archivo'
+            ? <a href={`/descargas/${m.id}`}><strong>{m.titulo}</strong></a>
+            : <a href={m.url} target="_blank" rel="noopener noreferrer"><strong>{m.titulo}</strong> <span aria-hidden="true">↗</span></a>}
+          {m.descripcion && <p>{m.descripcion}</p>}
         </div>
-        <span class="leyenda">{etiquetaTipo(a.nombre_archivo)} · {tamanoLegible(a.tamano)}</span>
+        <span class="leyenda">{m.tipo === 'archivo' ? `${etiquetaTipo(m.nombre_archivo)} · ${tamanoLegible(m.tamano)}` : `Liga externa · ${dominio(m.url)}`}</span>
       </li>
     ))}
   </ul>
@@ -53,16 +55,24 @@ descargas.get('/biblioteca', async (c) => {
      JOIN inscripciones i ON i.producto_id = p.id AND i.usuario_id = ? AND (i.expira_en IS NULL OR i.expira_en > ?)
      WHERE a.publicado = 1 ORDER BY p.titulo, a.orden, a.id`
   ).bind(u.id, new Date().toISOString()).all<Archivo & { producto: string; slug: string }>()
-  const grupos = new Map<string, { slug: string; archivos: Archivo[] }>()
-  for (const a of results) {
-    if (!grupos.has(a.producto)) grupos.set(a.producto, { slug: a.slug, archivos: [] })
-    grupos.get(a.producto)!.archivos.push(a)
+  const { results: ligas } = await c.env.DB.prepare(
+    `SELECT e.*, p.titulo producto, p.slug FROM enlaces e JOIN productos p ON p.id = e.producto_id
+     JOIN inscripciones i ON i.producto_id = p.id AND i.usuario_id = ? AND (i.expira_en IS NULL OR i.expira_en > ?)
+     WHERE e.publicado = 1`
+  ).bind(u.id, new Date().toISOString()).all<Enlace & { producto: string; slug: string }>()
+  const grupos = new Map<string, { slug: string; materiales: Material[] }>()
+  const agregar = (producto: string, slug: string, m: Material) => {
+    if (!grupos.has(producto)) grupos.set(producto, { slug, materiales: [] })
+    grupos.get(producto)!.materiales.push(m)
   }
+  for (const a of results) agregar(a.producto, a.slug, { tipo: 'archivo', ...a })
+  for (const e of ligas) agregar(e.producto, e.slug, { tipo: 'liga', ...e })
+  const ordenados = [...grupos].sort(([a], [b]) => a.localeCompare(b, 'es'))
   return pagina(c, 'Mi biblioteca', <>
     <p class="migas"><a href="/mi-cuenta">Mi cuenta</a> › Mi biblioteca</p>
     <h1>Mi biblioteca</h1>
     {grupos.size === 0
       ? <p>Todavía no tienes documentos. <a href="/catalogo">Explora el catálogo</a>.</p>
-      : [...grupos].map(([titulo, g]) => <section class="grupo-archivos"><h2>{titulo}</h2><ListaArchivos archivos={g.archivos} /></section>)}
+      : ordenados.map(([titulo, g]) => <section class="grupo-archivos"><h2>{titulo}</h2><ListaMateriales materiales={ordenar(g.materiales)} /></section>)}
   </>)
 })

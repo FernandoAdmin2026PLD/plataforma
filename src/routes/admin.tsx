@@ -7,7 +7,7 @@ import { streamConfigurado } from '../lib/stream'
 import { respuestaPdfDC3 } from './aula'
 import { validarPago } from '../lib/validar'
 import { crearRestablecimiento } from '../lib/auth'
-import { TIPOS as TIPOS_ARCHIVO, TAMANO_MAXIMO, extension, etiquetaTipo, tamanoLegible, nombreSeguro, r2Listo, type Archivo } from '../lib/archivos'
+import { TIPOS as TIPOS_ARCHIVO, TAMANO_MAXIMO, extension, etiquetaTipo, tamanoLegible, nombreSeguro, r2Listo, urlValida, dominio, type Archivo, type Enlace } from '../lib/archivos'
 import { hoyMx, normalizarCodigo } from '../lib/precios'
 import { nombreRegimen } from '../lib/facturacion'
 import type { Ruta } from '../lib/types'
@@ -182,7 +182,7 @@ admin.get('/productos', async (c) => {
                     <button class={r.publicado ? 'boton-secundario' : 'boton boton-chico'}>{r.publicado ? 'Ocultar' : 'Publicar'}</button>
                   </form>
                 </td>
-                <td><a href={`/admin/productos/${r.id}`}>Editar</a> · <a href={`/admin/productos/${r.id}/precios`}>Precios</a> · <a href={`/admin/productos/${r.id}/lecciones`}>Lecciones</a> · <a href={`/admin/productos/${r.id}/archivos`}>Archivos</a></td>
+                <td><a href={`/admin/productos/${r.id}`}>Editar</a> · <a href={`/admin/productos/${r.id}/precios`}>Precios</a> · <a href={`/admin/productos/${r.id}/lecciones`}>Lecciones</a> · <a href={`/admin/productos/${r.id}/archivos`}>Materiales</a></td>
               </tr>
             ))}
           </tbody>
@@ -1099,11 +1099,12 @@ admin.get('/productos/:id/archivos', async (c) => {
   const { results } = await c.env.DB.prepare(
     'SELECT a.*, (SELECT COUNT(*) FROM descargas d WHERE d.archivo_id = a.id) descargas FROM archivos a WHERE producto_id = ? ORDER BY orden, id'
   ).bind(id).all<Archivo & { descargas: number }>()
+  const { results: ligas } = await c.env.DB.prepare('SELECT * FROM enlaces WHERE producto_id = ? ORDER BY orden, id').bind(id).all<Enlace>()
   const error = c.req.query('error')
-  return pagina(c, `Archivos: ${p.titulo}`, <>
-    <h1>Archivos: {p.titulo}</h1>
+  return pagina(c, `Materiales: ${p.titulo}`, <>
+    <h1>Materiales: {p.titulo}</h1>
     <Menu activo="/admin/productos" />
-    <p>Los archivos publicados los descargan quienes estén inscritos en este producto, desde su aula y desde «Mi biblioteca». Tipos permitidos: PDF, Word, Excel, PowerPoint y ZIP, de hasta {tamanoLegible(TAMANO_MAXIMO)}.</p>
+    <p>Archivos y ligas externas se muestran juntos al alumno, por número de orden. Los archivos publicados los descargan quienes estén inscritos en este producto, desde su aula y desde «Mi biblioteca». Tipos permitidos: PDF, Word, Excel, PowerPoint y ZIP, de hasta {tamanoLegible(TAMANO_MAXIMO)}.</p>
     {!r2Listo(c.env) && <p class="alerta">Falta conectar el almacenamiento de archivos (R2). Mientras tanto no se pueden subir ni descargar.</p>}
     {error && <p class="error">{error}</p>}
     {results.length > 0 && (
@@ -1132,6 +1133,37 @@ admin.get('/productos/:id/archivos', async (c) => {
         ))}</tbody>
       </table></div>
     )}
+    <h2>Ligas externas</h2>
+    <p class="leyenda">Para documentos oficiales que conviene consultar en su fuente (siempre en su versión vigente), como las Recomendaciones del GAFI o una ley en el DOF. Se abren en otra pestaña.</p>
+    {ligas.length > 0 && (
+      <div class="tabla-scroll"><table class="tabla"><tbody>{ligas.map((e) => (
+        <tr><td>
+          <form method="post" action={`/admin/productos/${p.id}/ligas/${e.id}`} class="fila-archivo fila-liga">
+            <input name="orden" inputmode="numeric" value={String(e.orden)} size={3} aria-label="Orden" />
+            <span class="campos">
+              <input name="titulo" required maxlength={160} value={e.titulo} aria-label="Título" />
+              <input name="descripcion" maxlength={300} value={e.descripcion} placeholder="Descripción (opcional)" aria-label="Descripción" />
+              <input name="url" type="url" required maxlength={500} value={e.url} aria-label="Dirección" />
+            </span>
+            <span class="leyenda"><a href={e.url} target="_blank" rel="noopener noreferrer">{dominio(e.url)} ↗</a></span>
+            <label class="casilla"><input type="checkbox" name="publicado" checked={!!e.publicado} /> Publicada</label>
+            <button class="boton boton-chico">Guardar</button>
+          </form>
+          <form method="post" action={`/admin/productos/${p.id}/ligas/${e.id}/quitar`} class="quitar-archivo">
+            <label class="casilla"><input type="checkbox" name="confirmar" required /> Quitar esta liga</label>
+            <button class="boton-secundario">Quitar</button>
+          </form>
+        </td></tr>
+      ))}</tbody></table></div>
+    )}
+    <form method="post" action={`/admin/productos/${p.id}/ligas`} class="formulario formulario-ancho">
+      <label>Título (lo que ve el alumno)<input name="titulo" required maxlength={160} placeholder="Ej. Las 40 Recomendaciones del GAFI (texto oficial)" /></label>
+      <label>Dirección (https://…)<input name="url" type="url" required maxlength={500} placeholder="https://www.fatf-gafi.org/…" /></label>
+      <label>Descripción (opcional)<input name="descripcion" maxlength={300} placeholder="Ej. Versión vigente en el sitio del GAFI; traducción al español del GAFILAT" /></label>
+      <label class="casilla"><input type="checkbox" name="publicado" /> Publicar de inmediato</label>
+      <button class="boton">Agregar liga</button>
+    </form>
+
     <h2>Subir archivo</h2>
     <form method="post" action={`/admin/productos/${p.id}/archivos`} enctype="multipart/form-data" class="formulario formulario-ancho">
       <label>Archivo<input type="file" name="archivo" required accept=".pdf,.docx,.xlsx,.pptx,.zip" /></label>
@@ -1187,5 +1219,47 @@ admin.post('/productos/:id/archivos/:aid/quitar', async (c) => {
     if (c.env.ARCHIVOS) await c.env.ARCHIVOS.delete(a.clave_r2)
     await c.env.DB.prepare('DELETE FROM archivos WHERE id = ?').bind(a.id).run()
   }
+  return c.redirect(`/admin/productos/${id}/archivos`)
+})
+
+// ---------- Ligas externas ----------
+
+type LigaLeida = { error: string } | { titulo: string; url: string; descripcion: string; publicado: number; orden: number | null }
+const leerLiga = async (c: any): Promise<LigaLeida> => {
+  const f = await c.req.parseBody()
+  const url = urlValida(String(f.url ?? ''))
+  const titulo = String(f.titulo ?? '').trim().slice(0, 160)
+  if (!titulo) return { error: 'Escribe el título de la liga.' }
+  if (!url) return { error: 'La dirección debe empezar con https:// y ser válida.' }
+  return { titulo, url, descripcion: String(f.descripcion ?? '').trim().slice(0, 300), publicado: f.publicado ? 1 : 0, orden: Number.isInteger(Number(f.orden)) ? Number(f.orden) : null }
+}
+
+admin.post('/productos/:id/ligas', async (c) => {
+  const id = Number(c.req.param('id'))
+  const volver = (e?: string) => c.redirect(`/admin/productos/${id}/archivos${e ? `?error=${encodeURIComponent(e)}` : ''}`)
+  if (!(await c.env.DB.prepare('SELECT 1 FROM productos WHERE id = ?').bind(id).first())) return c.notFound()
+  const l = await leerLiga(c)
+  if ('error' in l) return volver(l.error)
+  const orden = (await c.env.DB.prepare(
+    'SELECT MAX(n) + 1 n FROM (SELECT COALESCE(MAX(orden), 0) n FROM archivos WHERE producto_id = ?1 UNION ALL SELECT COALESCE(MAX(orden), 0) FROM enlaces WHERE producto_id = ?1)'
+  ).bind(id).first<{ n: number }>())?.n ?? 1
+  await c.env.DB.prepare('INSERT INTO enlaces (producto_id, titulo, descripcion, url, orden, publicado) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(id, l.titulo, l.descripcion, l.url, orden, l.publicado).run()
+  return volver()
+})
+
+admin.post('/productos/:id/ligas/:lid', async (c) => {
+  const id = Number(c.req.param('id'))
+  const l = await leerLiga(c)
+  if ('error' in l) return c.redirect(`/admin/productos/${id}/archivos?error=${encodeURIComponent(l.error)}`)
+  await c.env.DB.prepare('UPDATE enlaces SET titulo = ?, descripcion = ?, url = ?, orden = ?, publicado = ? WHERE id = ? AND producto_id = ?')
+    .bind(l.titulo, l.descripcion, l.url, l.orden ?? 0, l.publicado, Number(c.req.param('lid')), id).run()
+  return c.redirect(`/admin/productos/${id}/archivos`)
+})
+
+admin.post('/productos/:id/ligas/:lid/quitar', async (c) => {
+  const id = Number(c.req.param('id'))
+  if (!(await c.req.parseBody()).confirmar) return c.redirect(`/admin/productos/${id}/archivos?error=${encodeURIComponent('Marca la casilla para confirmar.')}`)
+  await c.env.DB.prepare('DELETE FROM enlaces WHERE id = ? AND producto_id = ?').bind(Number(c.req.param('lid')), id).run()
   return c.redirect(`/admin/productos/${id}/archivos`)
 })
