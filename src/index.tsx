@@ -2,10 +2,11 @@ import { Hono } from 'hono'
 import type { Env, Vars, Producto, Ruta } from './lib/types'
 import { pesos } from './lib/types'
 import { hashPassword, verificarPassword, crearSesion, usuarioActual, cerrarSesion } from './lib/auth'
-import { pagina } from './lib/pagina'
+import { pagina, fechaMx } from './lib/pagina'
 import { pagos, listarPagosUsuario } from './routes/pagos'
 import { admin } from './routes/admin'
 import { herramientas } from './routes/herramientas'
+import { novedades, alertasDeRuta, TarjetaAlerta } from './routes/novedades'
 import { pesosExactos } from './lib/types'
 import { TarjetaProducto, TarjetaRuta, Error, etiquetaFracciones } from './views/componentes'
 
@@ -24,7 +25,7 @@ app.use('*', async (c, next) => {
 const rutasActivas = (db: D1Database) =>
   db.prepare('SELECT id, slug, nombre, descripcion, fracciones FROM rutas WHERE activa = 1 ORDER BY orden').all<Ruta>()
 
-const COLUMNAS_PRODUCTO = 'p.id, p.slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.con_constancia'
+const COLUMNAS_PRODUCTO = 'p.id, p.slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.con_constancia, p.fecha_evento'
 
 // ---------- Páginas públicas ----------
 
@@ -99,6 +100,7 @@ app.get('/productos/:slug', async (c) => {
       <h1>{p.titulo}</h1>
       <p class="resumen">{p.resumen}</p>
       {p.descripcion && <p>{p.descripcion}</p>}
+      {p.fecha_evento && <p><strong>Fecha:</strong> {fechaMx(p.fecha_evento)} (hora del centro de México)</p>}
       {p.expositor && <p><strong>Imparte:</strong> {p.expositor}</p>}
       <p class="precio">{pesos(p.precio_cent)}{p.con_constancia ? ' · Incluye constancia' : ''}</p>
       {inscrito ? (
@@ -222,6 +224,7 @@ app.get('/mi-cuenta', async (c) => {
     `SELECT ${COLUMNAS_PRODUCTO} FROM productos p JOIN inscripciones i ON i.producto_id = p.id WHERE i.usuario_id = ? ORDER BY i.creado_en DESC`
   ).bind(usuario.id).all<Producto>()
   const { results: pendientes } = await listarPagosUsuario(c.env.DB, usuario.id)
+  const { results: alertas } = await alertasDeRuta(c.env.DB, usuario.ruta_id ?? null, 3)
   return pagina(
     c,
     'Mi cuenta',
@@ -241,6 +244,19 @@ app.get('/mi-cuenta', async (c) => {
           </ul>
         </>
       )}
+      {alertas.length > 0 && (
+        <>
+          <h2>Novedades para ti</h2>
+          {alertas.map((a) => <TarjetaAlerta a={a} />)}
+          <p><a href={`/novedades${ruta ? `?ruta=${ruta.slug}` : ''}`}>Ver todas las novedades →</a></p>
+        </>
+      )}
+      <h2>Mis herramientas</h2>
+      <p class="acciones">
+        <a class="boton secundario" href="/herramientas/checklist">Mi checklist</a>
+        <a class="boton secundario" href="/herramientas/calendario">Mi calendario de avisos</a>
+        <a class="boton secundario" href="/herramientas/simulador">Simulador</a>
+      </p>
       <h2>Mis cursos y materiales</h2>
       {mios.length ? <div class="rejilla">{mios.map((p) => <TarjetaProducto p={p} />)}</div> : <p>Todavía no tienes cursos. <a href={ruta ? `/rutas/${ruta.slug}` : '/catalogo'}>Explora lo que te aplica</a>.</p>}
     </>
@@ -250,6 +266,7 @@ app.get('/mi-cuenta', async (c) => {
 app.route('/', pagos)
 app.route('/admin', admin)
 app.route('/herramientas', herramientas)
+app.route('/novedades', novedades)
 
 app.notFound((c) => pagina(c, 'No encontrado', <h1>Página no encontrada</h1>, 404))
 

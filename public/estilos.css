@@ -103,3 +103,17 @@ h2{font-size:24px;margin:44px 0 16px;color:var(--marino)}
 .bloque{display:block;color:var(--suave);font-size:13px}
 .fechas-clave li{margin:6px 0}
 .sin-corte{white-space:nowrap}
+.error{background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;border-radius:10px;padding:10px 14px}
+.alerta-texto{color:#B45309;font-weight:600}
+.formulario textarea{display:block;width:100%;margin-top:6px;padding:11px 12px;border:1px solid var(--borde);border-radius:8px;font:inherit;background:#fff;resize:vertical}
+.dos-columnas{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:640px){.dos-columnas{grid-template-columns:1fr}}
+.rutas-producto{border:1px solid var(--borde);border-radius:12px;padding:10px 16px;margin:0 0 16px}
+.rutas-producto legend{font-weight:600;color:var(--marino);padding:0 6px}
+.formulario .casilla{display:flex;gap:8px;align-items:center;font-weight:400}
+.avance{margin:8px 0 16px}
+.progreso{height:10px;background:var(--azul-claro);border-radius:6px;overflow:hidden;max-width:720px}
+.progreso span{display:block;height:100%;background:var(--azul);border-radius:6px}
+.cuestionario .opcion small a{font-weight:600}
+.ok{color:#15803D;font-weight:700}.ko{color:#B91C1C;font-weight:700}.enunciado{font-weight:600;color:var(--marino);margin:4px 0 8px}.revision.bien{border-left:5px solid #15803D}.revision.mal{border-left:5px solid #B91C1C}.revision h2{font-size:17px}
+.novedad{border-left-color:var(--azul);margin:10px 0}.novedad small{color:var(--suave);font-size:13px;margin-top:4px}

@@ -23,3 +23,12 @@ export const conIva = (cent: number) => Math.round(cent * 1.16)
 
 export const fechaMx = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'medium', timeStyle: 'short' }) : '—'
+
+// La Ciudad de México está en UTC-6 todo el año (sin horario de verano desde 2022).
+export const isoDesdeMx = (local: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null
+  const d = new Date(`${local}:00-06:00`)
+  return isNaN(d.getTime()) ? null : d.toISOString()
+}
+export const mxDesdeIso = (iso: string | null) =>
+  iso ? new Date(new Date(iso).getTime() - 6 * 3600000).toISOString().slice(0, 16) : ''
