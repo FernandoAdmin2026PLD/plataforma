@@ -16,6 +16,14 @@
     }
   ],
   "vars": {
-    "NOMBRE_INSTITUTO": "ZipPoint"
+    "NOMBRE_INSTITUTO": "ZipPoint",
+    // Correos con acceso al panel de administración (separados por coma).
+    "ADMIN_EMAILS": "",
+    // Datos bancarios de ZipPoint para pagos por SPEI; vacíos hasta tener la cuenta del instituto.
+    "BANCO": "",
+    "TITULAR": "",
+    "CLABE": "",
+    "CUENTA": "",
+    "CONTACTO_PAGOS": ""
   }
 }

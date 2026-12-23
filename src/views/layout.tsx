@@ -1,9 +1,9 @@
 import type { FC, PropsWithChildren } from 'hono/jsx'
 import type { Usuario } from '../lib/types'
 
-type Props = PropsWithChildren<{ titulo: string; usuario: Usuario | null; nombreInstituto: string }>
+type Props = PropsWithChildren<{ titulo: string; usuario: Usuario | null; admin?: boolean; nombreInstituto: string }>
 
-export const Layout: FC<Props> = ({ titulo, usuario, nombreInstituto, children }) => (
+export const Layout: FC<Props> = ({ titulo, usuario, admin, nombreInstituto, children }) => (
   <html lang="es">
     <head>
       <meta charset="utf-8" />
@@ -23,6 +23,7 @@ export const Layout: FC<Props> = ({ titulo, usuario, nombreInstituto, children }
             <a href="/catalogo">Catálogo</a>
             {usuario ? (
               <>
+                {admin && <a href="/admin">Panel</a>}
                 <a href="/mi-cuenta">Mi cuenta</a>
                 <form method="post" action="/salir" class="en-linea">
                   <button type="submit" class="enlace">Salir</button>

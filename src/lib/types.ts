@@ -1,6 +1,12 @@
 export type Env = {
   DB: D1Database
   NOMBRE_INSTITUTO: string
+  ADMIN_EMAILS?: string // Correos con acceso al panel, separados por coma
+  BANCO?: string
+  TITULAR?: string
+  CLABE?: string
+  CUENTA?: string
+  CONTACTO_PAGOS?: string // Correo o WhatsApp para enviar comprobantes
 }
 
 export type Usuario = {
@@ -35,3 +41,6 @@ export type Vars = { usuario: Usuario | null }
 
 export const pesos = (cent: number) =>
   cent === 0 ? 'Gratis' : `$${(cent / 100).toLocaleString('es-MX', { minimumFractionDigits: 0 })} + IVA`
+
+export const pesosExactos = (cent: number) =>
+  `$${(cent / 100).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
