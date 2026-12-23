@@ -11,7 +11,7 @@ type Modo = keyof typeof N
 
 export type Pregunta = { id: number; tema: string; enunciado: string; opciones: string; correcta: number; explicacion: string; fuente: string }
 
-const opcionesDe = (p: Pregunta): string[] => {
+export const opcionesDe = (p: Pregunta): string[] => {
   try {
     const o = JSON.parse(p.opciones)
     return Array.isArray(o) ? o.map(String) : []
@@ -31,7 +31,7 @@ async function tieneAcceso(c: Ctx) {
 }
 
 // Mezcla las opciones en cada examen; el valor enviado sigue siendo el índice original.
-const mezclar = <T,>(a: T[]): T[] => {
+export const mezclar = <T,>(a: T[]): T[] => {
   const b = [...a]
   for (let i = b.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1))
@@ -43,7 +43,7 @@ const mezclar = <T,>(a: T[]): T[] => {
 const modoDe = (v: unknown): Modo => (v === 'completo' ? 'completo' : 'demo')
 
 simulador.get('/', async (c) => {
-  const total = (await c.env.DB.prepare('SELECT COUNT(*) n FROM preguntas WHERE publicada = 1').first<{ n: number }>())?.n ?? 0
+  const total = (await c.env.DB.prepare('SELECT COUNT(*) n FROM preguntas WHERE publicada = 1 AND producto_id IS NULL').first<{ n: number }>())?.n ?? 0
   const acceso = await tieneAcceso(c)
   const producto = await c.env.DB.prepare('SELECT slug, publicado FROM productos WHERE slug = ?').bind(PRODUCTO_SIMULADOR).first<{ slug: string; publicado: number }>()
   const usuario = c.get('usuario')
@@ -104,7 +104,7 @@ simulador.get('/examen', async (c) => {
   const modo = modoDe(c.req.query('modo'))
   if (modo === 'completo' && !(await tieneAcceso(c))) return c.redirect('/herramientas/simulador')
   const { results } = await c.env.DB.prepare(
-    'SELECT id, tema, enunciado, opciones, correcta, explicacion, fuente FROM preguntas WHERE publicada = 1 ORDER BY RANDOM() LIMIT ?'
+    'SELECT id, tema, enunciado, opciones, correcta, explicacion, fuente FROM preguntas WHERE publicada = 1 AND producto_id IS NULL ORDER BY RANDOM() LIMIT ?'
   ).bind(N[modo]).all<Pregunta>()
   if (!results.length) return c.redirect('/herramientas/simulador')
 
@@ -143,7 +143,7 @@ simulador.post('/calificar', async (c) => {
   const ids = [...new Set(String(f.ids ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, N[modo])
   if (!ids.length) return c.redirect('/herramientas/simulador')
   const { results } = await c.env.DB.prepare(
-    `SELECT id, tema, enunciado, opciones, correcta, explicacion, fuente FROM preguntas WHERE publicada = 1 AND id IN (${ids.map(() => '?').join(',')})`
+    `SELECT id, tema, enunciado, opciones, correcta, explicacion, fuente FROM preguntas WHERE publicada = 1 AND producto_id IS NULL AND id IN (${ids.map(() => '?').join(',')})`
   ).bind(...ids).all<Pregunta>()
   const porId = new Map(results.map((p) => [p.id, p]))
   const ordenadas = ids.map((id) => porId.get(id)).filter(Boolean) as Pregunta[]

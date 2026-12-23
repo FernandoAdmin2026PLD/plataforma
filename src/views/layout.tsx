@@ -42,7 +42,10 @@ export const Layout: FC<Props> = ({ titulo, usuario, admin, nombreInstituto, chi
       </header>
       <main class="contenedor">{children}</main>
       <footer class="pie">
-        <div class="contenedor">© {new Date().getFullYear()} {nombreInstituto} · Instituto de Capacitación y Formación</div>
+        <div class="contenedor pie-filas">
+          <span>© {new Date().getFullYear()} {nombreInstituto} · Instituto de Capacitación y Formación</span>
+          <nav><a href="/constancias">Verificar constancia</a> · <a href="/herramientas">Herramientas</a> · <a href="/novedades">Novedades</a></nav>
+        </div>
       </footer>
     </body>
   </html>
