@@ -65,7 +65,7 @@ npm run typecheck
 
 - Archivos en R2 (binding `ARCHIVOS`, `src/lib/archivos.ts`), ligados a un producto (documentos o materiales de un curso). Se suben en `/admin/productos/:id/archivos` (PDF, Word, Excel, PowerPoint, ZIP; hasta 50 MB), con título, orden y publicado; borrar exige confirmar y elimina también el objeto en R2.
 - Descarga en `/descargas/:id` solo para inscritos vigentes o admin (`Cache-Control: private, no-store`); cada descarga queda en `descargas`. El alumno ve sus documentos en el aula y en `/biblioteca`.
-- **El binding no está en `wrangler.jsonc` todavía**: si el bucket no existe, el despliegue falla. Al activar R2, crear el bucket `zippoint-archivos` y agregar `"r2_buckets": [{ "binding": "ARCHIVOS", "bucket_name": "zippoint-archivos" }]`. Sin binding, el panel muestra un aviso.
+- Bucket `zippoint-archivos` (privado, sin dominio público), conectado en `wrangler.jsonc` como `ARCHIVOS`. En local, wrangler lo simula.
 
 ## Contraseñas
 
