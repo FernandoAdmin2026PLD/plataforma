@@ -14,6 +14,8 @@ export type Env = {
   ASSETS?: { fetch(r: Request | string): Promise<Response> }
   STREAM_CUSTOMER_CODE?: string
   STREAM_KEY_ID?: string
+  STPS_AGENTE?: string // Nombre y número de registro del agente capacitador externo (DC-3)
+  STPS_INSTRUCTOR?: string
   STREAM_JWK?: string // Secreto: llave de firma de Stream (campo jwk, en base64)
 }
 
