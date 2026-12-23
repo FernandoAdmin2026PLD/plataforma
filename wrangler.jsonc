@@ -16,6 +16,14 @@
     }
   ],
   "vars": {
-    "NOMBRE_INSTITUTO": "ZipPoint"
+    "NOMBRE_INSTITUTO": "ZipPoint",
+    // Correos con acceso al panel de administración (separados por coma).
+    "ADMIN_EMAILS": "zubillagafernando@gmail.com,angelica.verde@zuberdyasociados.com",
+    // Datos bancarios para SPEI: Zuberd y Asociados recibe los pagos y factura.
+    "BANCO": "BBVA",
+    "TITULAR": "Zuberd y Asociados, S.C.",
+    "CLABE": "0121 8000 1840 3929 79",
+    "CUENTA": "0184 039 297",
+    "CONTACTO_PAGOS": "administracion@zuberdyasociados.com"
   }
 }

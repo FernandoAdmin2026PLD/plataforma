@@ -30,9 +30,15 @@ npm run typecheck
 - Los POST se rechazan si el `Origin` no es el propio sitio; las redirecciones `siguiente` solo aceptan rutas internas.
 - Cambios en ramas, no directo a `main`. Cada cambio de esquema es una migración nueva; no editar migraciones ya aplicadas.
 
+## Panel y pagos
+
+- Acceso al panel (`/admin`): usuarios con `rol = 'admin'` o cuyo correo esté en `ADMIN_EMAILS` (variable en `wrangler.jsonc`).
+- Datos bancarios para SPEI en las variables `BANCO`, `TITULAR`, `CLABE`, `CUENTA`, `CONTACTO_PAGOS`. En local se ponen en `.dev.vars` (no se sube a git).
+- Flujo: el alumno se inscribe → se crea un pago `pendiente` con IVA → avisa referencia y fecha → el admin valida (crea la inscripción) o rechaza con motivo.
+
 ## Reglas del negocio
 
-- No mencionar ni ligar a Zuberd y Asociados con el instituto en el sitio.
+- Zuberd y Asociados, S.C. recibe los pagos y factura: aparece solo en la página de pago (titular de la cuenta y facturación). En el resto del sitio no se menciona.
 - No mencionar a la expositora como corredora pública (está en licencia) ni como mediadora.
 - Pagos en la fase 1: SPEI con validación manual en el panel de administración; todo se factura.
 

@@ -2,7 +2,10 @@ import { Hono } from 'hono'
 import type { Env, Vars, Producto, Ruta } from './lib/types'
 import { pesos } from './lib/types'
 import { hashPassword, verificarPassword, crearSesion, usuarioActual, cerrarSesion } from './lib/auth'
-import { Layout } from './views/layout'
+import { pagina } from './lib/pagina'
+import { pagos, listarPagosUsuario } from './routes/pagos'
+import { admin } from './routes/admin'
+import { pesosExactos } from './lib/types'
 import { TarjetaProducto, TarjetaRuta, Error } from './views/componentes'
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>()
@@ -16,14 +19,6 @@ app.use('*', async (c, next) => {
   c.set('usuario', await usuarioActual(c))
   await next()
 })
-
-const pagina = (c: any, titulo: string, contenido: any, status = 200) =>
-  c.html(
-    <Layout titulo={titulo} usuario={c.get('usuario')} nombreInstituto={c.env.NOMBRE_INSTITUTO}>
-      {contenido}
-    </Layout>,
-    status
-  )
 
 const rutasActivas = (db: D1Database) =>
   db.prepare('SELECT id, slug, nombre, descripcion, fracciones FROM rutas WHERE activa = 1 ORDER BY orden').all<Ruta>()
@@ -100,7 +95,9 @@ app.get('/productos/:slug', async (c) => {
       {inscrito ? (
         <a class="boton" href="/mi-cuenta">Ya tienes acceso</a>
       ) : usuario ? (
-        <p class="nota">La compra en línea estará disponible pronto. Por ahora, el pago es por transferencia SPEI.</p>
+        <form method="post" action={`/productos/${p.slug}/inscribir`}>
+          <button type="submit" class="boton">{p.precio_cent === 0 ? 'Inscribirme gratis' : 'Inscribirme y pagar por transferencia'}</button>
+        </form>
       ) : (
         <a class="boton" href={`/registro?siguiente=/productos/${p.slug}`}>Crea tu cuenta para inscribirte</a>
       )}
@@ -215,17 +212,34 @@ app.get('/mi-cuenta', async (c) => {
   const { results: mios } = await c.env.DB.prepare(
     `SELECT ${COLUMNAS_PRODUCTO} FROM productos p JOIN inscripciones i ON i.producto_id = p.id WHERE i.usuario_id = ? ORDER BY i.creado_en DESC`
   ).bind(usuario.id).all<Producto>()
+  const { results: pendientes } = await listarPagosUsuario(c.env.DB, usuario.id)
   return pagina(
     c,
     'Mi cuenta',
     <>
       <h1>Hola, {usuario.nombre.split(' ')[0]}</h1>
       {ruta && <p>Tu ruta: <a href={`/rutas/${ruta.slug}`}>{ruta.nombre}</a></p>}
+      {pendientes.length > 0 && (
+        <>
+          <h2>Pagos en proceso</h2>
+          <ul class="lista-pagos">
+            {pendientes.map((pg) => (
+              <li>
+                <a href={`/pagos/${pg.id}`}>{pg.titulo}</a> · {pesosExactos(pg.monto_cent)} ·{' '}
+                {pg.estatus === 'rechazado' ? 'No validado' : pg.reportado_en ? 'En revisión' : 'Falta avisar que ya pagaste'}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <h2>Mis cursos y materiales</h2>
       {mios.length ? <div class="rejilla">{mios.map((p) => <TarjetaProducto p={p} />)}</div> : <p>Todavía no tienes cursos. <a href={ruta ? `/rutas/${ruta.slug}` : '/catalogo'}>Explora lo que te aplica</a>.</p>}
     </>
   )
 })
+
+app.route('/', pagos)
+app.route('/admin', admin)
 
 app.notFound((c) => pagina(c, 'No encontrado', <h1>Página no encontrada</h1>, 404))
 
