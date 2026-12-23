@@ -1,9 +1,15 @@
 import type { FC, PropsWithChildren } from 'hono/jsx'
-import type { Usuario } from '../lib/types'
+import type { Usuario, Meta } from '../lib/types'
 
-type Props = PropsWithChildren<{ titulo: string; usuario: Usuario | null; admin?: boolean; nombreInstituto: string }>
+type Props = PropsWithChildren<{ titulo: string; usuario: Usuario | null; admin?: boolean; nombreInstituto: string; url?: string; meta?: Meta; privada?: boolean }>
 
-export const Layout: FC<Props> = ({ titulo, usuario, admin, nombreInstituto, children }) => (
+const DESCRIPCION = 'Capacitación en prevención de lavado de dinero para cada sujeto obligado: cursos con constancia, calculadora de umbrales, calendario de avisos y simulador de examen.'
+
+export const Layout: FC<Props> = ({ titulo, usuario, admin, nombreInstituto, url, meta, privada, children }) => {
+  const origen = url ? new URL(url).origin : ''
+  const imagen = `${origen}${meta?.imagen ?? '/img/compartir.png'}`
+  const descripcion = meta?.descripcion ?? DESCRIPCION
+  return (
   <html lang="es">
     <head>
       <meta charset="utf-8" />
@@ -13,6 +19,17 @@ export const Layout: FC<Props> = ({ titulo, usuario, admin, nombreInstituto, chi
       <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
       <meta name="theme-color" content="#0B2545" />
       <link rel="stylesheet" href="/estilos.css" />
+      <meta name="description" content={descripcion} />
+      {privada && <meta name="robots" content="noindex" />}
+      {url && <link rel="canonical" href={`${origen}${new URL(url).pathname}`} />}
+      <meta property="og:type" content="website" />
+      <meta property="og:site_name" content={nombreInstituto} />
+      <meta property="og:locale" content="es_MX" />
+      <meta property="og:title" content={titulo} />
+      <meta property="og:description" content={descripcion} />
+      {url && <meta property="og:url" content={`${origen}${new URL(url).pathname}`} />}
+      {origen && <meta property="og:image" content={imagen} />}
+      <meta name="twitter:card" content="summary_large_image" />
     </head>
     <body>
       <header class="barra">
@@ -50,3 +67,4 @@ export const Layout: FC<Props> = ({ titulo, usuario, admin, nombreInstituto, chi
     </body>
   </html>
 )
+}

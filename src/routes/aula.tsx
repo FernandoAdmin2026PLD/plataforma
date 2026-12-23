@@ -11,7 +11,7 @@ import { pesos } from '../lib/types'
 
 export const aula = new Hono<{ Bindings: Env; Variables: Vars }>()
 
-type ProductoAula = Producto & { duracion_horas: number | null; examen_preguntas: number; examen_minimo: number; dc3_precio_cent: number | null; dc3_area_tematica: string }
+type ProductoAula = Producto & { duracion_horas: number | null; examen_preguntas: number; examen_minimo: number; dc3_precio_cent: number | null; dc3_area_tematica: string; enlace_transmision: string }
 type Leccion = { id: number; orden: number; titulo: string; descripcion: string; stream_uid: string | null; duracion_seg: number | null }
 type Constancia = { folio: string; nombre: string; emitida_en: string }
 
@@ -21,7 +21,7 @@ async function cargar(c: Ctx, slug: string) {
   const usuario = c.get('usuario')
   if (!usuario) return { redirigir: `/entrar?siguiente=${encodeURIComponent(c.req.path)}` }
   const p = await c.env.DB.prepare(
-    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, dc3_precio_cent, dc3_area_tematica FROM productos WHERE slug = ?'
+    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, dc3_precio_cent, dc3_area_tematica, enlace_transmision FROM productos WHERE slug = ?'
   ).bind(slug).first<ProductoAula>()
   if (!p) return { error: 404 as const }
   const admin = esAdmin(c)
@@ -60,6 +60,48 @@ const Progreso = ({ hechas, total }: { hechas: number; total: number }) => {
   )
 }
 
+// Duración de la sesión en vivo: la del curso o 2 horas.
+const finEvento = (p: ProductoAula) => new Date(new Date(p.fecha_evento!).getTime() + (p.duracion_horas ?? 2) * 3600000).toISOString()
+
+const SesionEnVivo = ({ p }: { p: ProductoAula }) => {
+  const ahora = Date.now()
+  const inicio = new Date(p.fecha_evento!).getTime()
+  const fin = new Date(finEvento(p)).getTime()
+  const terminado = ahora > fin
+  const pronto = ahora > inicio - 30 * 60000 && !terminado
+  return (
+    <div class={`sesion-vivo ${pronto ? 'en-curso' : ''}`}>
+      <p><strong>{terminado ? 'Sesión en vivo realizada el' : 'Sesión en vivo:'}</strong> {fechaMx(p.fecha_evento)} (hora del centro de México)</p>
+      {!terminado && (
+        <div class="acciones">
+          {p.enlace_transmision
+            ? <a class={pronto ? 'boton' : 'boton secundario'} href={p.enlace_transmision} target="_blank" rel="noopener">{pronto ? 'Entrar a la transmisión' : 'Liga de la transmisión'}</a>
+            : <span class="leyenda">La liga de la transmisión aparecerá aquí antes del evento.</span>}
+          <a href={`/aula/${p.slug}/evento.ics`}>Agregar a mi calendario</a>
+        </div>
+      )}
+    </div>
+  )
+}
+
+aula.get('/:slug/evento.ics', async (c) => {
+  const d = await cargar(c, c.req.param('slug'))
+  if ('redirigir' in d) return c.redirect(d.redirigir!)
+  if ('error' in d || !d.p.fecha_evento) return c.notFound()
+  const { p } = d
+  const f = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+  const esc = (t: string) => t.replace(/[\\,;]/g, (m) => '\\' + m).replace(/\n/g, '\\n')
+  const origen = new URL(c.req.url).origin
+  const descripcion = `${p.enlace_transmision ? `Liga de la transmisión: ${p.enlace_transmision}\n` : ''}Aula: ${origen}/aula/${p.slug}`
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ZipPoint//Sesion en vivo//ES', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
+    `UID:evento-${p.slug}@zippoint`, `DTSTAMP:${f(new Date().toISOString())}`, `DTSTART:${f(new Date(p.fecha_evento!).toISOString())}`, `DTEND:${f(finEvento(p))}`,
+    `SUMMARY:${esc(p.titulo)}`, `DESCRIPTION:${esc(descripcion)}`, `URL:${origen}/aula/${p.slug}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-P1D', `DESCRIPTION:${esc(p.titulo)}`, 'END:VALARM',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT1H', `DESCRIPTION:${esc(p.titulo)}`, 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n') + '\r\n'
+  return new Response(ics, { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': `attachment; filename="${p.slug}.ics"`, 'Cache-Control': 'private, no-store' } })
+})
+
 aula.get('/:slug', async (c) => {
   const d = await cargar(c, c.req.param('slug'))
   if ('redirigir' in d) return c.redirect(d.redirigir!)
@@ -73,8 +115,9 @@ aula.get('/:slug', async (c) => {
       <p class="migas"><a href="/mi-cuenta">Mi cuenta</a> › {p.titulo}</p>
       <h1>{p.titulo}</h1>
       {p.expositor && <p class="leyenda">Imparte: {p.expositor}{p.duracion_horas ? ` · ${p.duracion_horas} horas` : ''}</p>}
+      {p.fecha_evento && <SesionEnVivo p={p} />}
       {lecciones.length === 0 ? (
-        <div class="resultado"><h2>El contenido estará disponible pronto</h2><p>{p.fecha_evento ? `La sesión en vivo es el ${fechaMx(p.fecha_evento)} (hora del centro de México). La grabación aparecerá aquí después.` : 'Te avisaremos cuando las lecciones estén listas.'}</p></div>
+        <div class="resultado"><h2>El contenido estará disponible pronto</h2><p>{p.fecha_evento ? 'La grabación de la sesión en vivo aparecerá aquí después del evento.' : 'Te avisaremos cuando las lecciones estén listas.'}</p></div>
       ) : (
         <>
           <Progreso hechas={hechas} total={lecciones.length} />

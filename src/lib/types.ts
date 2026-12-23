@@ -14,6 +14,10 @@ export type Env = {
   ASSETS?: { fetch(r: Request | string): Promise<Response> }
   STREAM_CUSTOMER_CODE?: string
   STREAM_KEY_ID?: string
+  MP_ACCESS_TOKEN?: string // secreto
+  MP_WEBHOOK_SECRET?: string // secreto
+  MP_API_BASE?: string
+  SITIO_URL?: string // URL pública del sitio (para enlaces en correos y tareas programadas), sin diagonal final
   STPS_AGENTE?: string // Nombre y número de registro del agente capacitador externo (DC-3)
   STPS_INSTRUCTOR?: string
   STREAM_JWK?: string // Secreto: llave de firma de Stream (campo jwk, en base64)
@@ -48,7 +52,8 @@ export type Producto = {
   fecha_evento: string | null
 }
 
-export type Vars = { usuario: Usuario | null }
+export type Meta = { descripcion?: string; imagen?: string }
+export type Vars = { usuario: Usuario | null; meta?: Meta }
 
 export const pesos = (cent: number) =>
   cent === 0 ? 'Gratis' : `$${(cent / 100).toLocaleString('es-MX', { minimumFractionDigits: 0 })} + IVA`

@@ -132,3 +132,24 @@ h2{font-size:24px;margin:44px 0 16px;color:var(--marino)}
 /* Botón al pie de la tarjeta, alineado entre tarjetas de distinta altura */
 .tarjeta > .boton{margin-top:auto;text-align:center}
 .tarjeta > p:last-child:has(small){margin-top:auto}
+.precio-regular{color:var(--suave);font-weight:400;font-size:.85em;margin-right:4px}
+.aviso-precio{background:#FFF7EA;border-left:4px solid var(--naranja);padding:8px 12px;border-radius:8px;max-width:640px}
+.cupon{margin:8px 0 14px;max-width:420px}.cupon summary{cursor:pointer;color:var(--azul);font-weight:600}
+.cupon label{margin-top:8px}
+.sesion-vivo{border:1px solid var(--borde);border-left:5px solid var(--azul);border-radius:12px;padding:12px 16px;margin:8px 0 16px;max-width:820px;background:#fff}
+.sesion-vivo.en-curso{border-left-color:var(--naranja);background:#FFF7EA}
+.sesion-vivo p{margin:0 0 8px}
+.expositora{display:grid;grid-template-columns:minmax(200px,320px) 1fr;gap:32px;align-items:center;margin:8px 0 28px}
+.expositora-foto{width:100%;height:auto;border-radius:16px;object-fit:cover;box-shadow:0 8px 24px rgba(11,37,69,.15)}
+.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-weight:700;color:var(--azul);font-size:.85rem;margin:0}
+.lead{font-size:1.15rem;line-height:1.5}
+.cifras{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
+.cifras div{background:#F3F7FD;border-top:4px solid var(--naranja);border-radius:10px;padding:10px 16px;min-width:140px}
+.cifras strong{display:block;font-family:'Space Grotesk',sans-serif;font-size:1.6rem;color:var(--marino)}
+.cifras span{font-size:.9rem}
+.tres-columnas{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:24px}
+.tres-columnas ul{padding-left:18px}
+.tres-columnas li{margin-bottom:8px}
+@media (max-width:700px){.expositora{grid-template-columns:1fr}.expositora-foto{max-width:260px}}
+.pago-tarjeta{border:1px solid var(--borde);border-radius:12px;padding:4px 18px 8px;margin:12px 0 8px;background:var(--azul-claro)}
+.pago-tarjeta h2{margin-top:14px}

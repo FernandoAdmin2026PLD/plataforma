@@ -5,6 +5,9 @@ import { pesos, pesosExactos } from '../lib/types'
 import { pagina, esAdmin, fechaMx, isoDesdeMx, mxDesdeIso } from '../lib/pagina'
 import { streamConfigurado } from '../lib/stream'
 import { respuestaPdfDC3 } from './aula'
+import { validarPago } from '../lib/validar'
+import { hoyMx, normalizarCodigo } from '../lib/precios'
+import { nombreRegimen } from '../lib/facturacion'
 import type { Ruta } from '../lib/types'
 
 export const admin = new Hono<{ Bindings: Env; Variables: Vars }>()
@@ -24,6 +27,8 @@ export const Menu = ({ activo }: { activo: string }) => (
       ['/admin/preguntas', 'Preguntas'],
       ['/admin/alertas', 'Alertas'],
       ['/admin/dc3', 'DC-3'],
+      ['/admin/cupones', 'Cupones'],
+      ['/admin/facturacion', 'Facturación'],
     ].map(([href, txt]) => (
       <a href={href} class={activo === href ? 'activo' : ''}>{txt}</a>
     ))}
@@ -102,21 +107,7 @@ admin.get('/', async (c) => {
 })
 
 admin.post('/pagos/:id/validar', async (c) => {
-  const id = Number(c.req.param('id'))
-  const pago = await c.env.DB.prepare("SELECT id, usuario_id, producto_id, concepto FROM pagos WHERE id = ? AND estatus = 'pendiente'")
-    .bind(id).first<{ id: number; usuario_id: number; producto_id: number; concepto: string }>()
-  if (pago?.concepto === 'dc3') {
-    await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE pagos SET estatus = 'validado', validado_en = ? WHERE id = ?").bind(new Date().toISOString(), id),
-      c.env.DB.prepare("UPDATE dc3_solicitudes SET estatus = 'pagada' WHERE pago_id = ? AND estatus = 'por_pagar'").bind(id),
-    ])
-  } else if (pago) {
-    await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE pagos SET estatus = 'validado', validado_en = ? WHERE id = ?").bind(new Date().toISOString(), id),
-      c.env.DB.prepare('INSERT OR IGNORE INTO inscripciones (usuario_id, producto_id, pago_id) VALUES (?, ?, ?)')
-        .bind(pago.usuario_id, pago.producto_id, pago.id),
-    ])
-  }
+  await validarPago(c.env.DB, Number(c.req.param('id')))
   return c.redirect('/admin')
 })
 
@@ -139,6 +130,10 @@ admin.get('/alumnos', async (c) => {
     <>
       <h1>Alumnos</h1>
       <Menu activo="/admin/alumnos" />
+      <p class="acciones">
+        <a class="boton boton-chico" href="/admin/alumnos.csv">Descargar todos (CSV)</a>
+        <a class="boton-secundario" href="/admin/alumnos.csv?promos=1">Solo quienes aceptan promociones (CSV)</a>
+      </p>
       <div class="tabla-scroll">
         <table class="tabla">
           <thead><tr><th>Nombre</th><th>Correo</th><th>Ruta</th><th>Cursos</th><th>Promociones</th><th>Registro</th></tr></thead>
@@ -184,7 +179,7 @@ admin.get('/productos', async (c) => {
                     <button class={r.publicado ? 'boton-secundario' : 'boton boton-chico'}>{r.publicado ? 'Ocultar' : 'Publicar'}</button>
                   </form>
                 </td>
-                <td><a href={`/admin/productos/${r.id}`}>Editar</a> · <a href={`/admin/productos/${r.id}/lecciones`}>Lecciones</a></td>
+                <td><a href={`/admin/productos/${r.id}`}>Editar</a> · <a href={`/admin/productos/${r.id}/precios`}>Precios</a> · <a href={`/admin/productos/${r.id}/lecciones`}>Lecciones</a></td>
               </tr>
             ))}
           </tbody>
@@ -207,7 +202,7 @@ admin.post('/productos/:id/publicar', async (c) => {
 
 type ProductoEdit = {
   id?: number; slug?: string; tipo: string; titulo: string; resumen: string; descripcion: string; expositor: string
-  precio_cent: number; gratuito: number; con_constancia: number; fecha_evento: string | null; duracion_horas: number | null; examen_preguntas: number; examen_minimo: number; dc3_precio_cent: number | null; dc3_area_tematica: string; publicado?: number; rutas: number[]
+  precio_cent: number; gratuito: number; con_constancia: number; fecha_evento: string | null; duracion_horas: number | null; examen_preguntas: number; examen_minimo: number; dc3_precio_cent: number | null; dc3_area_tematica: string; enlace_transmision: string; publicado?: number; rutas: number[]
 }
 
 const TIPOS = [['curso', 'Curso'], ['taller', 'Taller en vivo'], ['documento', 'Documento'], ['simulador', 'Simulador'], ['membresia', 'Membresía']]
@@ -226,6 +221,7 @@ const FormProducto = ({ p, rutas, error }: { p: ProductoEdit; rutas: Ruta[]; err
       <label>Precio en pesos, antes de IVA<input name="precio" inputmode="decimal" placeholder="Ej. 980" value={p.precio_cent ? String(p.precio_cent / 100) : ''} /></label>
       <label>Fecha y hora del evento (hora del centro de México)<input type="datetime-local" name="fecha_evento" value={mxDesdeIso(p.fecha_evento)} /></label>
     </div>
+    <label>Liga de la transmisión en vivo (solo la ven los inscritos)<input name="enlace_transmision" type="url" maxlength={400} value={p.enlace_transmision} placeholder="https://zoom.us/j/... o https://youtube.com/live/..." /></label>
     <label>Duración en horas (aparece en la constancia)<input name="duracion_horas" inputmode="decimal" placeholder="Ej. 3.5" value={p.duracion_horas ? String(p.duracion_horas) : ''} /></label>
     <label class="casilla"><input type="checkbox" name="gratuito" checked={!!p.gratuito} /> Es gratuito</label>
     <label class="casilla"><input type="checkbox" name="con_constancia" checked={!!p.con_constancia} /> Incluye constancia (requiere aprobar el examen del curso)</label>
@@ -284,11 +280,13 @@ async function leerFormulario(c: any): Promise<{ p: ProductoEdit; error?: string
     examen_minimo: Number.isInteger(minimo) && minimo >= 1 && minimo <= 100 ? minimo : -1,
     dc3_precio_cent: dc3 === null ? null : Number.isFinite(dc3) && dc3 > 0 && dc3 < 1000000 ? Math.round(dc3 * 100) : -1,
     dc3_area_tematica: uno('dc3_area_tematica').slice(0, 120),
+    enlace_transmision: uno('enlace_transmision').slice(0, 400),
     rutas: rutasRaw.map((x: unknown) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0),
   }
   if (!p.titulo) return { p, error: 'Escribe el título.' }
   if (p.examen_preguntas < 0) return { p: { ...p, examen_preguntas: 10 }, error: 'Las preguntas del examen deben ser un número entre 1 y 100.' }
   if (p.examen_minimo < 0) return { p: { ...p, examen_minimo: 80 }, error: 'La calificación mínima debe ser un número entre 1 y 100.' }
+  if (p.enlace_transmision && !/^https:\/\/[^\s]+$/.test(p.enlace_transmision)) return { p, error: 'La liga de la transmisión debe empezar con https://' }
   if (p.dc3_precio_cent === -1) return { p: { ...p, dc3_precio_cent: null }, error: 'Escribe un precio válido para la DC-3 o déjalo vacío.' }
   if (p.dc3_precio_cent !== null && !p.con_constancia) return { p, error: 'La DC-3 solo se ofrece en productos con constancia (requiere aprobar el examen).' }
   if (p.precio_cent < 0 || p.precio_cent > 100000000) return { p: { ...p, precio_cent: 0 }, error: 'Escribe un precio válido en pesos, por ejemplo 980.' }
@@ -305,7 +303,7 @@ const guardarRutas = (db: D1Database, id: number, rutas: number[]) => [
 
 admin.get('/productos/nuevo', async (c) => {
   const { results: rutas } = await leerRutas(c.env.DB)
-  const p: ProductoEdit = { tipo: 'curso', titulo: '', resumen: '', descripcion: '', expositor: 'Mtra. Adriana Angélica Verde Rocha', precio_cent: 0, gratuito: 0, con_constancia: 0, fecha_evento: null, duracion_horas: null, examen_preguntas: 10, examen_minimo: 80, dc3_precio_cent: null, dc3_area_tematica: '', rutas: rutas.map((r) => r.id) }
+  const p: ProductoEdit = { tipo: 'curso', titulo: '', resumen: '', descripcion: '', expositor: 'Mtra. Adriana Angélica Verde Rocha', precio_cent: 0, gratuito: 0, con_constancia: 0, fecha_evento: null, duracion_horas: null, examen_preguntas: 10, examen_minimo: 80, dc3_precio_cent: null, dc3_area_tematica: '', enlace_transmision: '', rutas: rutas.map((r) => r.id) }
   return pagina(c, 'Nuevo producto', <><h1>Nuevo producto</h1><Menu activo="/admin/productos" /><FormProducto p={p} rutas={rutas} /></>)
 })
 
@@ -316,9 +314,9 @@ admin.post('/productos/nuevo', async (c) => {
   let slug = slugDe(p.titulo)
   if (await c.env.DB.prepare('SELECT 1 FROM productos WHERE slug = ?').bind(slug).first()) slug = `${slug}-${Date.now().toString(36)}`
   const res = await c.env.DB.prepare(
-    `INSERT INTO productos (slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, dc3_precio_cent, dc3_area_tematica, publicado)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
-  ).bind(slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, p.examen_preguntas, p.examen_minimo, p.dc3_precio_cent, p.dc3_area_tematica).run()
+    `INSERT INTO productos (slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, dc3_precio_cent, dc3_area_tematica, enlace_transmision, publicado)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+  ).bind(slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, p.examen_preguntas, p.examen_minimo, p.dc3_precio_cent, p.dc3_area_tematica, p.enlace_transmision).run()
   const id = Number(res.meta.last_row_id)
   await c.env.DB.batch(guardarRutas(c.env.DB, id, p.rutas))
   return c.redirect('/admin/productos')
@@ -327,7 +325,7 @@ admin.post('/productos/nuevo', async (c) => {
 admin.get('/productos/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const fila = await c.env.DB.prepare(
-    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, dc3_precio_cent, dc3_area_tematica, publicado FROM productos WHERE id = ?'
+    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, dc3_precio_cent, dc3_area_tematica, enlace_transmision, publicado FROM productos WHERE id = ?'
   ).bind(id).first<Omit<ProductoEdit, 'rutas'>>()
   if (!fila) return pagina(c, 'No encontrado', <h1>Producto no encontrado</h1>, 404)
   const { results: rutas } = await leerRutas(c.env.DB)
@@ -348,8 +346,8 @@ admin.post('/productos/:id', async (c) => {
   if (actual.publicado && p.precio_cent === 0 && !p.gratuito) return fallo('Este producto está publicado: no puede quedar con precio $0 si no es gratuito.')
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE productos SET tipo = ?, titulo = ?, resumen = ?, descripcion = ?, expositor = ?, precio_cent = ?, gratuito = ?, con_constancia = ?, fecha_evento = ?, duracion_horas = ?, examen_preguntas = ?, examen_minimo = ?, dc3_precio_cent = ?, dc3_area_tematica = ? WHERE id = ?`
-    ).bind(p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, p.examen_preguntas, p.examen_minimo, p.dc3_precio_cent, p.dc3_area_tematica, id),
+      `UPDATE productos SET tipo = ?, titulo = ?, resumen = ?, descripcion = ?, expositor = ?, precio_cent = ?, gratuito = ?, con_constancia = ?, fecha_evento = ?, duracion_horas = ?, examen_preguntas = ?, examen_minimo = ?, dc3_precio_cent = ?, dc3_area_tematica = ?, enlace_transmision = ? WHERE id = ?`
+    ).bind(p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, p.examen_preguntas, p.examen_minimo, p.dc3_precio_cent, p.dc3_area_tematica, p.enlace_transmision, id),
     ...guardarRutas(c.env.DB, id, p.rutas),
   ])
   return c.redirect('/admin/productos')
@@ -836,4 +834,238 @@ admin.post('/dc3/:id/rechazar', async (c) => {
   await c.env.DB.prepare("UPDATE dc3_solicitudes SET estatus = 'rechazada', nota_admin = ? WHERE id = ? AND estatus IN ('pagada', 'por_pagar')")
     .bind(nota, Number(c.req.param('id'))).run()
   return c.redirect('/admin/dc3?estatus=rechazada')
+})
+
+// ---------- CSV ----------
+
+const celdaCsv = (v: unknown) => {
+  const t = v === null || v === undefined ? '' : String(v)
+  // Evita que Excel interprete fórmulas inyectadas en los datos.
+  const seguro = /^[=+\-@\t\r]/.test(t) ? `'${t}` : t
+  return /[",\n\r]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro
+}
+const csv = (encabezados: string[], filas: unknown[][]) =>
+  '\ufeff' + [encabezados, ...filas].map((f) => f.map(celdaCsv).join(',')).join('\r\n') + '\r\n'
+const respuestaCsv = (contenido: string, nombre: string) =>
+  new Response(contenido, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${nombre}"`, 'Cache-Control': 'private, no-store' } })
+
+admin.get('/alumnos.csv', async (c) => {
+  const soloPromos = c.req.query('promos') === '1'
+  const { results } = await c.env.DB.prepare(
+    `SELECT u.nombre, u.email, r.nombre ruta, u.acepta_promos, u.creado_en,
+            (SELECT GROUP_CONCAT(p.titulo, ' | ') FROM inscripciones i JOIN productos p ON p.id = i.producto_id WHERE i.usuario_id = u.id) cursos
+     FROM usuarios u LEFT JOIN rutas r ON r.id = u.ruta_id ${soloPromos ? 'WHERE u.acepta_promos = 1' : ''} ORDER BY u.creado_en DESC`
+  ).all<{ nombre: string; email: string; ruta: string | null; acepta_promos: number; creado_en: string; cursos: string | null }>()
+  return respuestaCsv(
+    csv(['Nombre', 'Correo', 'Ruta', 'Acepta promociones', 'Fecha de registro', 'Cursos'],
+      results.map((r) => [r.nombre, r.email, r.ruta ?? '', r.acepta_promos ? 'Sí' : 'No', fechaMx(r.creado_en), r.cursos ?? ''])),
+    `alumnos-${soloPromos ? 'promociones-' : ''}${hoyMx()}.csv`
+  )
+})
+
+// ---------- Precios por fecha ----------
+
+admin.get('/productos/:id/precios', async (c) => {
+  const id = Number(c.req.param('id'))
+  const p = await c.env.DB.prepare('SELECT id, titulo, precio_cent FROM productos WHERE id = ?').bind(id).first<{ id: number; titulo: string; precio_cent: number }>()
+  if (!p) return pagina(c, 'No encontrado', <h1>Producto no encontrado</h1>, 404)
+  const { results } = await c.env.DB.prepare('SELECT id, precio_cent, hasta FROM precios_fecha WHERE producto_id = ? ORDER BY hasta').bind(id).all<{ id: number; precio_cent: number; hasta: string }>()
+  const hoy = hoyMx()
+  const error = c.req.query('error')
+  return pagina(c, `Precios: ${p.titulo}`, <>
+    <h1>Precios por fecha: {p.titulo}</h1>
+    <Menu activo="/admin/productos" />
+    <p>Cada precio vale <strong>hasta el día indicado</strong> (incluido, hora del centro de México). Después del último aplica el precio regular de {pesos(p.precio_cent)}, que se cambia en el editor del producto. Todos los precios son antes de IVA.</p>
+    {error && <p class="error">{error}</p>}
+    {results.length > 0 && (
+      <div class="tabla-scroll"><table class="tabla">
+        <thead><tr><th>Precio</th><th>Vale hasta</th><th>Estado</th><th></th></tr></thead>
+        <tbody>{results.map((r, i) => {
+          const vigente = r.hasta >= hoy && !results.slice(0, i).some((x) => x.hasta >= hoy)
+          return (
+            <tr><td>{pesos(r.precio_cent)}</td><td>{r.hasta}</td><td>{r.hasta < hoy ? 'Vencido' : vigente ? <strong>Vigente hoy</strong> : 'Próximo'}</td>
+              <td><form method="post" action={`/admin/productos/${p.id}/precios/${r.id}/quitar`}><button class="boton-secundario">Quitar</button></form></td></tr>
+          )
+        })}</tbody>
+      </table></div>
+    )}
+    <h2>Agregar precio</h2>
+    <form method="post" action={`/admin/productos/${p.id}/precios`} class="formulario formulario-ancho fila">
+      <label>Precio en pesos, antes de IVA<input name="precio" inputmode="decimal" required placeholder="Ej. 680" /></label>
+      <label>Vale hasta (incluido)<input name="hasta" type="date" required /></label>
+      <button class="boton">Agregar</button>
+    </form>
+    <p><a href="/admin/productos">← Volver a productos</a></p>
+  </>)
+})
+
+admin.post('/productos/:id/precios', async (c) => {
+  const id = Number(c.req.param('id'))
+  const f = await c.req.parseBody()
+  const precio = Number(String(f.precio ?? '').replace(/[$,\s]/g, ''))
+  const hasta = String(f.hasta ?? '')
+  const volver = (e?: string) => c.redirect(`/admin/productos/${id}/precios${e ? `?error=${encodeURIComponent(e)}` : ''}`)
+  if (!Number.isFinite(precio) || precio < 0 || precio > 1000000) return volver('Escribe un precio válido en pesos.')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(hasta)) return volver('Elige la fecha hasta la que vale el precio.')
+  const existe = await c.env.DB.prepare('SELECT 1 FROM productos WHERE id = ?').bind(id).first()
+  if (!existe) return c.notFound()
+  await c.env.DB.prepare('INSERT INTO precios_fecha (producto_id, precio_cent, hasta) VALUES (?, ?, ?) ON CONFLICT(producto_id, hasta) DO UPDATE SET precio_cent = excluded.precio_cent')
+    .bind(id, Math.round(precio * 100), hasta).run()
+  return volver()
+})
+
+admin.post('/productos/:id/precios/:pid/quitar', async (c) => {
+  const id = Number(c.req.param('id'))
+  await c.env.DB.prepare('DELETE FROM precios_fecha WHERE id = ? AND producto_id = ?').bind(Number(c.req.param('pid')), id).run()
+  return c.redirect(`/admin/productos/${id}/precios`)
+})
+
+// ---------- Cupones ----------
+
+admin.get('/cupones', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT k.id, k.codigo, k.tipo, k.valor, k.vigente_hasta, k.usos_max, k.activo, p.titulo,
+            (SELECT COUNT(*) FROM pagos g WHERE g.cupon_id = k.id AND g.estatus = 'validado') usados,
+            (SELECT COUNT(*) FROM pagos g WHERE g.cupon_id = k.id AND g.estatus = 'pendiente') pendientes
+     FROM cupones k LEFT JOIN productos p ON p.id = k.producto_id ORDER BY k.activo DESC, k.creado_en DESC`
+  ).all<{ id: number; codigo: string; tipo: string; valor: number; vigente_hasta: string | null; usos_max: number | null; activo: number; titulo: string | null; usados: number; pendientes: number }>()
+  const { results: prods } = await c.env.DB.prepare('SELECT id, titulo FROM productos WHERE precio_cent > 0 ORDER BY titulo').all<{ id: number; titulo: string }>()
+  const error = c.req.query('error')
+  return pagina(c, 'Cupones', <>
+    <h1>Cupones de descuento</h1>
+    <Menu activo="/admin/cupones" />
+    {error && <p class="error">{error}</p>}
+    {results.length > 0 ? (
+      <div class="tabla-scroll"><table class="tabla">
+        <thead><tr><th>Código</th><th>Descuento</th><th>Aplica a</th><th>Vence</th><th>Usos</th><th>Estado</th></tr></thead>
+        <tbody>{results.map((k) => (
+          <tr>
+            <td><strong>{k.codigo}</strong></td>
+            <td>{k.tipo === 'porcentaje' ? `${k.valor}%` : `${pesos(k.valor)} (antes de IVA)`}</td>
+            <td>{k.titulo ?? 'Todos los productos'}</td>
+            <td>{k.vigente_hasta ?? 'Sin vencimiento'}</td>
+            <td>{k.usados} pagados{k.pendientes ? ` + ${k.pendientes} pendientes` : ''}{k.usos_max ? ` de ${k.usos_max}` : ''}</td>
+            <td><form method="post" action={`/admin/cupones/${k.id}/activo`}><input type="hidden" name="activo" value={k.activo ? '0' : '1'} />
+              <button class={k.activo ? 'boton-secundario' : 'boton boton-chico'}>{k.activo ? 'Desactivar' : 'Activar'}</button></form></td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+    ) : <p>Todavía no hay cupones.</p>}
+    <h2>Nuevo cupón</h2>
+    <form method="post" action="/admin/cupones" class="formulario formulario-ancho">
+      <div class="dos-columnas">
+        <label>Código<input name="codigo" required maxlength={30} placeholder="Ej. NOTARIOS20" style="text-transform:uppercase" /></label>
+        <label>Aplica a
+          <select name="producto_id"><option value="">Todos los productos</option>{prods.map((p) => <option value={String(p.id)}>{p.titulo}</option>)}</select>
+        </label>
+      </div>
+      <div class="dos-columnas">
+        <label>Tipo de descuento
+          <select name="tipo"><option value="porcentaje">Porcentaje (%)</option><option value="monto">Monto fijo en pesos (antes de IVA)</option></select>
+        </label>
+        <label>Valor<input name="valor" inputmode="decimal" required placeholder="Ej. 20" /></label>
+      </div>
+      <div class="dos-columnas">
+        <label>Vence (opcional, incluido)<input name="vigente_hasta" type="date" /></label>
+        <label>Usos máximos (opcional)<input name="usos_max" inputmode="numeric" /></label>
+      </div>
+      <button class="boton">Crear cupón</button>
+    </form>
+  </>)
+})
+
+admin.post('/cupones', async (c) => {
+  const f = await c.req.parseBody()
+  const codigo = normalizarCodigo(String(f.codigo ?? ''))
+  const tipo = f.tipo === 'monto' ? 'monto' : 'porcentaje'
+  const valorTxt = Number(String(f.valor ?? '').replace(/[$,%\s]/g, ''))
+  const valor = tipo === 'monto' ? Math.round(valorTxt * 100) : Math.round(valorTxt)
+  const prod = Number(f.producto_id)
+  const vence = String(f.vigente_hasta ?? '')
+  const usos = String(f.usos_max ?? '').trim()
+  const err = (e: string) => c.redirect(`/admin/cupones?error=${encodeURIComponent(e)}`)
+  if (!/^[A-Z0-9_-]{3,30}$/.test(codigo)) return err('El código debe tener de 3 a 30 letras, números, guiones o guiones bajos, sin espacios.')
+  if (!Number.isFinite(valorTxt) || valor <= 0 || (tipo === 'porcentaje' && valor > 100)) return err('El valor del descuento no es válido.')
+  if (vence && !/^\d{4}-\d{2}-\d{2}$/.test(vence)) return err('La fecha de vencimiento no es válida.')
+  if (usos && !(Number.isInteger(Number(usos)) && Number(usos) > 0)) return err('Los usos máximos deben ser un número entero.')
+  const ya = await c.env.DB.prepare('SELECT 1 FROM cupones WHERE codigo = ?').bind(codigo).first()
+  if (ya) return err('Ya existe un cupón con ese código.')
+  await c.env.DB.prepare('INSERT INTO cupones (codigo, tipo, valor, producto_id, vigente_hasta, usos_max) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(codigo, tipo, valor, Number.isInteger(prod) && prod > 0 ? prod : null, vence || null, usos ? Number(usos) : null).run()
+  return c.redirect('/admin/cupones')
+})
+
+admin.post('/cupones/:id/activo', async (c) => {
+  const activo = String((await c.req.parseBody()).activo) === '1' ? 1 : 0
+  await c.env.DB.prepare('UPDATE cupones SET activo = ? WHERE id = ?').bind(activo, Number(c.req.param('id'))).run()
+  return c.redirect('/admin/cupones')
+})
+
+// ---------- Facturación ----------
+
+type FilaFactura = {
+  id: number; monto_cent: number; descuento_cent: number; metodo: string; meses: number | null; validado_en: string; requiere_factura: number
+  facturado_en: string | null; folio_factura: string | null; concepto: string; titulo: string; nombre: string; email: string
+  rfc: string | null; razon_social: string | null; regimen: string | null; cp: string | null; uso_cfdi: string | null; correo_factura: string | null
+}
+
+const consultaFacturas = (where: string) => `SELECT g.id, g.monto_cent, g.descuento_cent, g.metodo, g.meses, g.validado_en, g.requiere_factura, g.facturado_en, g.folio_factura, g.concepto,
+    CASE WHEN g.concepto = 'dc3' THEN 'DC-3 · ' || p.titulo ELSE p.titulo END titulo, u.nombre, u.email,
+    df.rfc, df.razon_social, df.regimen, df.cp, df.uso_cfdi, df.correo correo_factura
+  FROM pagos g JOIN productos p ON p.id = g.producto_id JOIN usuarios u ON u.id = g.usuario_id LEFT JOIN datos_fiscales df ON df.usuario_id = g.usuario_id
+  WHERE g.estatus = 'validado' AND g.monto_cent > 0 ${where} ORDER BY g.validado_en DESC`
+
+admin.get('/facturacion', async (c) => {
+  const ver = c.req.query('ver') === 'facturados' ? 'facturados' : 'pendientes'
+  const { results } = await c.env.DB.prepare(consultaFacturas(ver === 'pendientes' ? 'AND g.facturado_en IS NULL' : 'AND g.facturado_en IS NOT NULL')).all<FilaFactura>()
+  return pagina(c, 'Facturación', <>
+    <h1>Facturación</h1>
+    <Menu activo="/admin/facturacion" />
+    <p class="filtros"><a href="/admin/facturacion" class={ver === 'pendientes' ? 'activo' : ''}>Por facturar</a><a href="/admin/facturacion?ver=facturados" class={ver === 'facturados' ? 'activo' : ''}>Facturados</a></p>
+    <p class="acciones"><a class="boton boton-chico" href="/admin/facturacion.csv">Descargar por facturar (CSV)</a><a class="boton-secundario" href="/admin/facturacion.csv?todos=1">Todos los pagos validados (CSV)</a></p>
+    <p class="leyenda">Los pagos sin datos fiscales se facturan a público en general. Los montos incluyen IVA.</p>
+    {results.length === 0 ? <p>No hay pagos en esta lista.</p> : (
+      <div class="tabla-scroll"><table class="tabla">
+        <thead><tr><th>Pagado</th><th>Concepto</th><th>Monto</th><th>Receptor</th><th>Datos fiscales</th><th></th></tr></thead>
+        <tbody>{results.map((r) => (
+          <tr>
+            <td>{fechaMx(r.validado_en)}<br /><small>{r.metodo === 'tarjeta' ? `Tarjeta${r.meses && r.meses > 1 ? ` · ${r.meses} MSI` : ''}` : 'SPEI'}</small></td>
+            <td>{r.titulo}</td>
+            <td>{pesosExactos(r.monto_cent)}</td>
+            <td>{r.nombre}<br /><small>{r.email}</small></td>
+            <td>{r.requiere_factura && r.rfc
+              ? <><strong>{r.razon_social}</strong><br /><small>{r.rfc} · {r.regimen} {nombreRegimen(r.regimen ?? '')} · CP {r.cp} · {r.uso_cfdi}{r.correo_factura ? ` · ${r.correo_factura}` : ''}</small></>
+              : <small>Público en general</small>}</td>
+            <td>{r.facturado_en
+              ? <small>Facturado {fechaMx(r.facturado_en)}{r.folio_factura ? ` · ${r.folio_factura}` : ''}</small>
+              : <form method="post" action={`/admin/facturacion/${r.id}`} class="fila"><input name="folio" maxlength={40} placeholder="Folio (opcional)" /><button class="boton boton-chico">Marcar facturado</button></form>}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+    )}
+  </>)
+})
+
+admin.post('/facturacion/:id', async (c) => {
+  const folio = String((await c.req.parseBody()).folio ?? '').trim().slice(0, 40)
+  await c.env.DB.prepare("UPDATE pagos SET facturado_en = ?, folio_factura = ? WHERE id = ? AND estatus = 'validado' AND facturado_en IS NULL")
+    .bind(new Date().toISOString(), folio || null, Number(c.req.param('id'))).run()
+  return c.redirect('/admin/facturacion')
+})
+
+admin.get('/facturacion.csv', async (c) => {
+  const todos = c.req.query('todos') === '1'
+  const { results } = await c.env.DB.prepare(consultaFacturas(todos ? '' : 'AND g.facturado_en IS NULL')).all<FilaFactura>()
+  return respuestaCsv(
+    csv(['Pago', 'Fecha de pago', 'Concepto', 'Total con IVA', 'Subtotal', 'IVA', 'Método', 'Meses', 'Alumno', 'Correo del alumno', 'RFC', 'Razón social', 'Régimen', 'CP', 'Uso CFDI', 'Correo para factura', 'Facturado', 'Folio'],
+      results.map((r) => {
+        const sub = Math.round(r.monto_cent / 1.16)
+        const conDatos = r.requiere_factura && r.rfc
+        return [r.id, fechaMx(r.validado_en), r.titulo, (r.monto_cent / 100).toFixed(2), (sub / 100).toFixed(2), ((r.monto_cent - sub) / 100).toFixed(2),
+          r.metodo, r.meses ?? '', r.nombre, r.email,
+          conDatos ? r.rfc : 'XAXX010101000', conDatos ? r.razon_social : 'PUBLICO EN GENERAL', conDatos ? r.regimen : '616', conDatos ? r.cp : '', conDatos ? r.uso_cfdi : 'S01',
+          r.correo_factura ?? '', r.facturado_en ? fechaMx(r.facturado_en) : '', r.folio_factura ?? '']
+      })),
+    `facturacion-${todos ? 'todos-' : ''}${hoyMx()}.csv`
+  )
 })

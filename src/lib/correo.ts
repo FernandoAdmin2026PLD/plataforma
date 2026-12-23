@@ -47,3 +47,29 @@ export function avisoPagoReportado(p: {
       `<p><a href="${esc(enlace)}" style="background:#1D6FD8;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;display:inline-block">Abrir el panel para validar</a></p>`,
   }
 }
+
+// Correo a un alumno. Sin binding o remitente configurado, no hace nada y devuelve false.
+export async function enviarCorreo(env: Env, to: string, aviso: Aviso) {
+  if (!env.EMAIL || !env.CORREO_REMITENTE) return false
+  try {
+    await env.EMAIL.send({ from: { email: env.CORREO_REMITENTE, name: env.NOMBRE_INSTITUTO }, to, subject: aviso.asunto, text: aviso.texto, ...(aviso.html ? { html: aviso.html } : {}) })
+    return true
+  } catch (e) {
+    console.error('No se pudo enviar el correo a', to, e)
+    return false
+  }
+}
+
+export function avisoRecordatorioSesion(p: { nombre: string; curso: string; fecha: string; enlace: string; aula: string }): Aviso {
+  const lineas = [
+    `Hola, ${p.nombre}:`,
+    `Te recordamos tu sesión en vivo de "${p.curso}": ${p.fecha} (hora del centro de México).`,
+    p.enlace ? `Liga de la transmisión: ${p.enlace}` : 'La liga de la transmisión estará en tu aula antes del evento.',
+    `Tu aula: ${p.aula}`,
+  ]
+  return {
+    asunto: `Mañana: ${p.curso}`,
+    texto: lineas.join('\n'),
+    html: `<p>${lineas.map(esc).join('</p><p>')}</p><p><a href="${esc(p.aula)}" style="display:inline-block;background:#1D6FD8;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Ir a mi aula</a></p>`,
+  }
+}

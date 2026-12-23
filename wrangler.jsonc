@@ -5,6 +5,8 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  // Recordatorios de sesiones en vivo: todos los días a las 15:00 UTC (9:00 en el centro de México).
+  "triggers": { "crons": ["0 15 * * *"] },
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "d1_databases": [
     {
@@ -17,6 +19,8 @@
   ],
   "vars": {
     "NOMBRE_INSTITUTO": "ZipPoint",
+    // URL pública (para enlaces en correos de tareas programadas). Cambiar al conectar el dominio.
+    "SITIO_URL": "https://plataforma-instituto.zubillagafernando-518.workers.dev",
     // UMA diaria vigente (INEGI, DOF 09/01/2026). Actualizar cada 1 de febrero.
     "UMA_DIARIA": "117.31",
     "UMA_VIGENCIA": "1 de febrero de 2026 al 31 de enero de 2027",

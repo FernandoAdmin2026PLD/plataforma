@@ -9,14 +9,14 @@ const ETIQUETA_TIPO: Record<Producto['tipo'], string> = {
   membresia: 'Membresía',
 }
 
-export const TarjetaProducto: FC<{ p: Producto }> = ({ p }) => (
+export const TarjetaProducto: FC<{ p: Producto; vigente?: number }> = ({ p, vigente }) => (
   <a class="tarjeta" href={`/productos/${p.slug}`}>
     <span class="etiqueta">{ETIQUETA_TIPO[p.tipo]}</span>
     <h3>{p.titulo}</h3>
     <p>{p.resumen}</p>
     {p.expositor && <p class="expositor">Imparte: {p.expositor}</p>}
     <div class="tarjeta-pie">
-      <strong>{pesos(p.precio_cent)}</strong>
+      <strong>{vigente !== undefined && vigente < p.precio_cent ? <><s class="precio-regular">{pesos(p.precio_cent)}</s> {pesos(vigente)}</> : pesos(p.precio_cent)}</strong>
       {p.con_constancia ? <span class="constancia">Con constancia</span> : null}
     </div>
   </a>
