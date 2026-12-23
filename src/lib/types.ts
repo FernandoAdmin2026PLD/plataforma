@@ -15,6 +15,8 @@ export type Env = {
   ASSETS?: { fetch(r: Request | string): Promise<Response> }
   STREAM_CUSTOMER_CODE?: string
   STREAM_KEY_ID?: string
+  TURNSTILE_SITE_KEY?: string // pública
+  TURNSTILE_SECRET?: string // secreto
   MP_ACCESS_TOKEN?: string // secreto
   MP_WEBHOOK_SECRET?: string // secreto
   MP_API_BASE?: string
