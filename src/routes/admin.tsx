@@ -182,7 +182,7 @@ admin.get('/productos', async (c) => {
                     <button class={r.publicado ? 'boton-secundario' : 'boton boton-chico'}>{r.publicado ? 'Ocultar' : 'Publicar'}</button>
                   </form>
                 </td>
-                <td><a href={`/admin/productos/${r.id}`}>Editar</a> · <a href={`/admin/productos/${r.id}/precios`}>Precios</a> · <a href={`/admin/productos/${r.id}/lecciones`}>Lecciones</a> · <a href={`/admin/productos/${r.id}/archivos`}>Materiales</a></td>
+                <td class="acciones-fila"><a href={`/admin/productos/${r.id}`}>Editar</a> · <a href={`/admin/productos/${r.id}/precios`}>Precios</a> · <a href={`/admin/productos/${r.id}/lecciones`}>Lecciones</a> · <a href={`/admin/productos/${r.id}/archivos`}>Materiales</a></td>
               </tr>
             ))}
           </tbody>

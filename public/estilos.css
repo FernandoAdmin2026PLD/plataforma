@@ -165,3 +165,4 @@ h2{font-size:24px;margin:44px 0 16px;color:var(--marino)}
 .quitar-archivo{display:flex;gap:10px;align-items:center;margin-top:6px;font-size:.88rem}
 @media (max-width:800px){.fila-archivo{grid-template-columns:1fr}.archivos li{flex-direction:column;align-items:flex-start}}
 .fila-liga{grid-template-columns:56px 1fr 200px 110px auto}
+.acciones-fila{white-space:nowrap}
