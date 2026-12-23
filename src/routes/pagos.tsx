@@ -4,6 +4,7 @@ import type { Env, Vars, Producto } from '../lib/types'
 import { pesos, pesosExactos } from '../lib/types'
 import { pagina, conIva, fechaMx, type Ctx } from '../lib/pagina'
 import { Error } from '../views/componentes'
+import { avisarAdmins, avisoPagoReportado } from '../lib/correo'
 
 type Pago = {
   id: number
@@ -123,6 +124,13 @@ pagos.post('/pagos/:id/aviso', async (c) => {
     return pagina(c, 'Pago', <VistaPago c={c} pago={pago} error="Escribe la referencia y la fecha del pago." />, 400)
   await c.env.DB.prepare('UPDATE pagos SET referencia = ?, fecha_reportada = ?, reportado_en = ? WHERE id = ?')
     .bind(referencia, fecha, new Date().toISOString(), pago.id).run()
+  const u = c.get('usuario')!
+  c.executionCtx.waitUntil(
+    avisarAdmins(c.env, avisoPagoReportado({
+      origen: new URL(c.req.url).origin, nombre: u.nombre, email: u.email, producto: pago.titulo,
+      monto: pesosExactos(pago.monto_cent), referencia, fecha,
+    }))
+  )
   return c.redirect(`/pagos/${pago.id}`)
 })
 
