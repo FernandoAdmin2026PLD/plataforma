@@ -61,6 +61,11 @@ npm run typecheck
 - Cupones en `/admin/cupones` (porcentaje o monto fijo antes de IVA, por producto o todos, vencimiento y usos máximos). Un cupón del 100% inscribe directo con `metodo = 'cortesia'`.
 - Talleres en vivo: con `fecha_evento`, el aula muestra la sesión, la liga (`enlace_transmision`, solo inscritos) y `/aula/:slug/evento.ics`. Un cron diario (`triggers.crons`, 9:00 hora del centro) manda recordatorio por correo a quien tenga sesión en las próximas 36 h (`src/lib/recordatorios.ts`, tabla `recordatorios`); requiere `EMAIL`, `CORREO_REMITENTE` y `SITIO_URL`, si no, no hace nada.
 
+## Contraseñas
+
+- "Olvidé mi contraseña" en `/olvide-contrasena` (`src/routes/contrasena.tsx`): con correo configurado manda una liga de 1 hora (máximo 3 por hora por cuenta, mismo mensaje exista o no la cuenta); sin correo, pide contactar a `CONTACTO_SOPORTE` (correo de ZipPoint, nunca uno de Zuberd).
+- En `/admin/alumnos`, "Liga de contraseña" genera una liga de 72 horas para enviarla por un medio verificado. Tabla `restablecimientos` (solo el SHA-256 del token). Al usarla, o al cambiar la contraseña en `/mi-cuenta/contrasena`, se cierran todas las sesiones y ligas pendientes del usuario.
+
 ## Facturación y exportaciones
 
 - El alumno captura sus datos fiscales en la página de pago (`datos_fiscales`, uno por usuario; validación en `src/lib/facturacion.ts`). Sin datos se factura a público en general (XAXX010101000, régimen 616, uso S01).

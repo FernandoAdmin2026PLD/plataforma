@@ -9,6 +9,7 @@ import { herramientas } from './routes/herramientas'
 import { novedades, alertasDeRuta, TarjetaAlerta } from './routes/novedades'
 import { aula } from './routes/aula'
 import { expositora } from './routes/expositora'
+import { contrasena } from './routes/contrasena'
 import { enviarRecordatorios } from './lib/recordatorios'
 import { precioVigente, preciosVigentes } from './lib/precios'
 import { fechaCorta as fechaCortaMx } from './routes/novedades'
@@ -210,6 +211,7 @@ const FormEntrar = ({ error, email, siguiente }: { error?: string; email?: strin
       <label>Contraseña<input name="password" type="password" required /></label>
       <button type="submit" class="boton">Entrar</button>
     </form>
+    <p><a href="/olvide-contrasena">¿Olvidaste tu contraseña?</a></p>
     <p>¿No tienes cuenta? <a href={`/registro?siguiente=${encodeURIComponent(siguiente)}`}>Créala aquí</a></p>
   </section>
 )
@@ -252,6 +254,7 @@ app.get('/mi-cuenta', async (c) => {
     'Mi cuenta',
     <>
       <h1>Hola, {usuario.nombre.split(' ')[0]}</h1>
+      {c.req.query('contrasena') === '1' && <p class="exito">Listo, tu contraseña quedó cambiada.</p>}
       {ruta && <p>Tu ruta: <a href={`/rutas/${ruta.slug}`}>{ruta.nombre}</a></p>}
       {pendientes.length > 0 && (
         <>
@@ -279,12 +282,14 @@ app.get('/mi-cuenta', async (c) => {
         <a class="boton secundario" href="/herramientas/calendario">Mi calendario de avisos</a>
         <a class="boton secundario" href="/herramientas/simulador">Simulador</a>
       </p>
+      <p class="leyenda"><a href="/mi-cuenta/contrasena">Cambiar mi contraseña</a></p>
       <h2>Mis cursos y materiales</h2>
       {mios.length ? <div class="rejilla">{mios.map((p) => <TarjetaAula p={p} />)}</div> : <p>Todavía no tienes cursos. <a href={ruta ? `/rutas/${ruta.slug}` : '/catalogo'}>Explora lo que te aplica</a>.</p>}
     </>
   )
 })
 
+app.route('/', contrasena)
 app.route('/', pagos)
 app.route('/admin', admin)
 app.route('/herramientas', herramientas)
@@ -295,7 +300,7 @@ app.route('/expositora', expositora)
 
 app.get('/robots.txt', (c) => {
   const origen = new URL(c.req.url).origin
-  return c.text(`User-agent: *\nDisallow: /admin\nDisallow: /aula\nDisallow: /pagos\nDisallow: /mi-cuenta\n\nSitemap: ${origen}/sitemap.xml\n`)
+  return c.text(`User-agent: *\nDisallow: /admin\nDisallow: /aula\nDisallow: /pagos\nDisallow: /mi-cuenta\nDisallow: /restablecer\n\nSitemap: ${origen}/sitemap.xml\n`)
 })
 
 app.get('/sitemap.xml', async (c) => {
