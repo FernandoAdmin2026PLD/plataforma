@@ -8,6 +8,10 @@ import { admin } from './routes/admin'
 import { herramientas } from './routes/herramientas'
 import { novedades, alertasDeRuta, TarjetaAlerta } from './routes/novedades'
 import { aula } from './routes/aula'
+import { expositora } from './routes/expositora'
+import { enviarRecordatorios } from './lib/recordatorios'
+import { precioVigente, preciosVigentes } from './lib/precios'
+import { fechaCorta as fechaCortaMx } from './routes/novedades'
 import { constancias } from './routes/constancias'
 import { pesosExactos } from './lib/types'
 import { TarjetaAula, TarjetaProducto, TarjetaRuta, Error, etiquetaFracciones } from './views/componentes'
@@ -69,6 +73,7 @@ app.get('/rutas/:slug', async (c) => {
     `SELECT ${COLUMNAS_PRODUCTO} FROM productos p JOIN producto_rutas pr ON pr.producto_id = p.id
      WHERE pr.ruta_id = ? AND p.publicado = 1 ORDER BY p.precio_cent = 0 DESC, p.titulo`
   ).bind(ruta.id).all<Producto>()
+  const vigentes = await preciosVigentes(c.env.DB, results.map((p) => p.id))
   return pagina(
     c,
     ruta.nombre,
@@ -76,14 +81,15 @@ app.get('/rutas/:slug', async (c) => {
       <p class="migas"><a href="/rutas">Rutas</a> › {ruta.nombre}</p>
       <h1>{ruta.nombre}</h1>
       <p>{ruta.descripcion}{ruta.fracciones !== 'Transversal' && ` Art. 17, ${etiquetaFracciones(ruta.fracciones).replace(/^F/, 'f')} de la LFPIORPI.`}</p>
-      {results.length ? <div class="rejilla">{results.map((p) => <TarjetaProducto p={p} />)}</div> : <p>Muy pronto habrá contenido para esta ruta.</p>}
+      {results.length ? <div class="rejilla">{results.map((p) => <TarjetaProducto p={p} vigente={vigentes.get(p.id)} />)}</div> : <p>Muy pronto habrá contenido para esta ruta.</p>}
     </>
   )
 })
 
 app.get('/catalogo', async (c) => {
   const { results } = await c.env.DB.prepare(`SELECT ${COLUMNAS_PRODUCTO} FROM productos p WHERE p.publicado = 1 ORDER BY p.titulo`).all<Producto>()
-  return pagina(c, 'Catálogo', <><h1>Catálogo</h1><div class="rejilla">{results.map((p) => <TarjetaProducto p={p} />)}</div></>)
+  const vigentes = await preciosVigentes(c.env.DB, results.map((p) => p.id))
+  return pagina(c, 'Catálogo', <><h1>Catálogo</h1><div class="rejilla">{results.map((p) => <TarjetaProducto p={p} vigente={vigentes.get(p.id)} />)}</div></>)
 })
 
 app.get('/productos/:slug', async (c) => {
@@ -94,6 +100,9 @@ app.get('/productos/:slug', async (c) => {
   const inscrito = usuario
     ? await c.env.DB.prepare('SELECT 1 FROM inscripciones WHERE usuario_id = ? AND producto_id = ?').bind(usuario.id, p.id).first()
     : null
+  const v = await precioVigente(c.env.DB, p)
+  if (p.resumen) c.set('meta', { descripcion: p.resumen })
+  const errorCupon = c.req.query('cupon_error')
   return pagina(
     c,
     p.titulo,
@@ -101,15 +110,26 @@ app.get('/productos/:slug', async (c) => {
       <p class="migas"><a href="/catalogo">Catálogo</a> › {p.titulo}</p>
       <h1>{p.titulo}</h1>
       <p class="resumen">{p.resumen}</p>
-      {p.descripcion && <p>{p.descripcion}</p>}
+      {p.descripcion && p.descripcion.split(/\n{2,}/).map((t) => <p>{t}</p>)}
       {p.fecha_evento && <p><strong>Fecha:</strong> {fechaMx(p.fecha_evento)} (hora del centro de México)</p>}
-      {p.expositor && <p><strong>Imparte:</strong> {p.expositor}</p>}
-      <p class="precio">{pesos(p.precio_cent)}{p.con_constancia ? ' · Incluye constancia' : ''}</p>
+      {p.expositor && <p><strong>Imparte:</strong> <a href="/expositora">{p.expositor}</a></p>}
+      <p class="precio">
+        {v.precio_cent < v.regular_cent && <s class="precio-regular">{pesos(v.regular_cent)}</s>} {pesos(v.precio_cent)}
+        {p.con_constancia ? ' · Incluye constancia' : ''}
+      </p>
+      {v.hasta && v.siguiente && <p class="aviso-precio">Precio especial hasta el {fechaCortaMx(v.hasta)}. Desde el {fechaCortaMx(v.siguiente.desde)}: {pesos(v.siguiente.precio_cent)}.</p>}
       {inscrito ? (
         <a class="boton" href={`/aula/${p.slug}`}>Entrar al aula</a>
       ) : usuario ? (
-        <form method="post" action={`/productos/${p.slug}/inscribir`}>
-          <button type="submit" class="boton">{p.precio_cent === 0 ? 'Inscribirme gratis' : 'Inscribirme y pagar por transferencia'}</button>
+        <form method="post" action={`/productos/${p.slug}/inscribir`} class="form-inscripcion">
+          {v.precio_cent > 0 && (
+            <details class="cupon" open={!!errorCupon}>
+              <summary>¿Tienes un código de descuento?</summary>
+              {errorCupon && <p class="error">{errorCupon}</p>}
+              <label>Código<input name="cupon" maxlength={30} autocomplete="off" /></label>
+            </details>
+          )}
+          <button type="submit" class="boton">{v.precio_cent === 0 ? 'Inscribirme gratis' : 'Inscribirme'}</button>
         </form>
       ) : (
         <a class="boton" href={`/registro?siguiente=/productos/${p.slug}`}>Crea tu cuenta para inscribirte</a>
@@ -271,7 +291,33 @@ app.route('/herramientas', herramientas)
 app.route('/novedades', novedades)
 app.route('/aula', aula)
 app.route('/constancias', constancias)
+app.route('/expositora', expositora)
+
+app.get('/robots.txt', (c) => {
+  const origen = new URL(c.req.url).origin
+  return c.text(`User-agent: *\nDisallow: /admin\nDisallow: /aula\nDisallow: /pagos\nDisallow: /mi-cuenta\n\nSitemap: ${origen}/sitemap.xml\n`)
+})
+
+app.get('/sitemap.xml', async (c) => {
+  const origen = new URL(c.req.url).origin
+  const [{ results: prods }, { results: rutas }, { results: alertas }] = await Promise.all([
+    c.env.DB.prepare('SELECT slug FROM productos WHERE publicado = 1').all<{ slug: string }>(),
+    c.env.DB.prepare('SELECT slug FROM rutas').all<{ slug: string }>(),
+    c.env.DB.prepare('SELECT id FROM alertas WHERE publicada_en IS NOT NULL').all<{ id: number }>(),
+  ])
+  const fijas = ['/', '/catalogo', '/rutas', '/expositora', '/herramientas', '/herramientas/umbrales', '/herramientas/me-aplica',
+    '/herramientas/calendario', '/herramientas/multas', '/herramientas/checklist', '/herramientas/simulador', '/novedades']
+  const urls = [...fijas, ...rutas.map((r) => `/rutas/${r.slug}`), ...prods.map((p) => `/productos/${p.slug}`), ...alertas.map((a) => `/novedades/${a.id}`)]
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${origen}${u}</loc></url>`).join('\n')}\n</urlset>\n`
+  return c.body(xml, 200, { 'Content-Type': 'application/xml; charset=utf-8' })
+})
 
 app.notFound((c) => pagina(c, 'No encontrado', <h1>Página no encontrada</h1>, 404))
 
-export default app
+export default {
+  fetch: app.fetch,
+  // Cron diario (wrangler.jsonc → triggers.crons): recordatorios de sesiones en vivo.
+  async scheduled(_evento: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(enviarRecordatorios(env))
+  },
+}

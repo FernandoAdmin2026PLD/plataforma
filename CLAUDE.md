@@ -56,7 +56,26 @@ npm run typecheck
 
 ## Productos
 
-- Se editan en `/admin/productos` (textos, precio, fecha del evento en hora del centro de México, constancia y rutas). Un producto con precio $0 solo se publica si está marcado como gratuito (`gratuito = 1`).
+- Se editan en `/admin/productos` (textos, precio, fecha del evento en hora del centro de México, liga de transmisión, constancia y rutas). Un producto con precio $0 solo se publica si está marcado como gratuito (`gratuito = 1`).
+- Precios por fecha (preventa) en `/admin/productos/:id/precios`: cada precio vale hasta el día indicado (hora del centro); después aplica `precio_cent`. Lógica en `src/lib/precios.ts`.
+- Cupones en `/admin/cupones` (porcentaje o monto fijo antes de IVA, por producto o todos, vencimiento y usos máximos). Un cupón del 100% inscribe directo con `metodo = 'cortesia'`.
+- Talleres en vivo: con `fecha_evento`, el aula muestra la sesión, la liga (`enlace_transmision`, solo inscritos) y `/aula/:slug/evento.ics`. Un cron diario (`triggers.crons`, 9:00 hora del centro) manda recordatorio por correo a quien tenga sesión en las próximas 36 h (`src/lib/recordatorios.ts`, tabla `recordatorios`); requiere `EMAIL`, `CORREO_REMITENTE` y `SITIO_URL`, si no, no hace nada.
+
+## Facturación y exportaciones
+
+- El alumno captura sus datos fiscales en la página de pago (`datos_fiscales`, uno por usuario; validación en `src/lib/facturacion.ts`). Sin datos se factura a público en general (XAXX010101000, régimen 616, uso S01).
+- `/admin/facturacion` lista pagos validados por facturar, se marcan como facturados con folio; `/admin/facturacion.csv` exporta con subtotal e IVA. `/admin/alumnos.csv` (y `?promos=1`) exporta alumnos. Los CSV llevan BOM UTF-8 y neutralizan celdas que empiezan con `=`, `+`, `-` o `@`.
+
+## Pago con tarjeta (Mercado Pago)
+
+- Checkout Pro (`src/lib/mercadopago.ts`). Se activa al poner el secreto `MP_ACCESS_TOKEN` (cuenta a nombre de quien recibe y factura). Opcional `MP_WEBHOOK_SECRET` para verificar la firma de notificaciones. `MP_API_BASE` solo para pruebas con un simulador.
+- Solo tarjetas; meses sin intereses (hasta 12) cuando el subtotal es de $10,000 o más. Las MSI deben estar activas en la cuenta de Mercado Pago y su costo lo absorbe el vendedor.
+- Webhook en `/webhooks/mercadopago` (registrar en la cuenta). Nunca se confía en la notificación: se consulta el pago en la API y se valida solo si está aprobado por el monto exacto (`validarPago` de `src/lib/validar.ts`, la misma que usa el panel).
+
+## SEO
+
+- Metadatos Open Graph en `layout.tsx` (imagen por defecto `public/img/compartir.png`, 1200×630); una ruta puede cambiar descripción e imagen con `c.set('meta', …)`. Las páginas privadas llevan `noindex`. `/robots.txt` y `/sitemap.xml` se generan solos.
+- `/expositora`: semblanza de la Mtra. Verde Rocha (sin correduría ni Zuberd).
 
 ## Reglas del negocio
 
