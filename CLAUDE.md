@@ -40,6 +40,8 @@ npm run typecheck
 ## Herramientas
 
 - Calculadora de umbrales en `/herramientas/umbrales`; los umbrales por fracción están en `src/lib/umbrales.ts` (fuente: folleto general del SAT, con la reforma de 2025).
+- Cuestionario en `/herramientas/me-aplica` (`src/lib/me-aplica.ts`), calendario de avisos en `/herramientas/calendario` (`src/lib/calendario.ts`, con descarga .ics) y multas en `/herramientas/multas` (`src/lib/multas.ts`, Arts. 53 y 54).
+- **Cada enero** la UIF publica el calendario oficial de avisos: actualizar `AÑO` e `INHABILES` en `src/lib/calendario.ts` y revisar que coincidan las fechas.
 - **Cada 1 de febrero** cambia la UMA: actualizar `UMA_DIARIA` y `UMA_VIGENCIA` en `wrangler.jsonc` con lo que publique el INEGI en el DOF en enero.
 
 ## Reglas del negocio
