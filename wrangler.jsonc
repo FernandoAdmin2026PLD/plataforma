@@ -33,6 +33,8 @@
     "CUENTA": "0184 039 297",
     // Correo de ayuda de ZipPoint para cuentas y contraseñas (no usar uno de Zuberd). Vacío = mensaje genérico.
     "CONTACTO_SOPORTE": "",
+    // Llave pública de Turnstile (anti-robots en registro y "olvidé mi contraseña"). Vacía = no se exige. El secreto va en TURNSTILE_SECRET.
+    "TURNSTILE_SITE_KEY": "",
     "CONTACTO_PAGOS": "administracion@zuberdyasociados.com",
     // Remitente de los avisos por correo; requiere el dominio de ZipPoint en Email Service.
     "CORREO_REMITENTE": "",

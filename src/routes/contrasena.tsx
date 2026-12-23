@@ -5,6 +5,8 @@ import { pagina } from '../lib/pagina'
 import { Error } from '../views/componentes'
 import { crearRestablecimiento, restablecimientoVigente, cambiarPassword, crearSesion, verificarPassword } from '../lib/auth'
 import { enviarCorreo, avisoRestablecer } from '../lib/correo'
+import { claveIp, excedido, registrarIntento, turnstileValido } from '../lib/limites'
+import { Turnstile } from '../views/componentes'
 
 export const contrasena = new Hono<{ Bindings: Env; Variables: Vars }>()
 
@@ -32,6 +34,7 @@ contrasena.get('/olvide-contrasena', (c) => {
         <p>Escribe el correo con el que creaste tu cuenta y te enviaremos una liga para crear una nueva.</p>
         <form method="post" action="/olvide-contrasena">
           <label>Correo electrónico<input name="email" type="email" required autocomplete="email" /></label>
+          <Turnstile llave={env.TURNSTILE_SITE_KEY} />
           <button type="submit" class="boton">Enviarme la liga</button>
         </form>
       </> : (
@@ -46,7 +49,13 @@ contrasena.get('/olvide-contrasena', (c) => {
 
 contrasena.post('/olvide-contrasena', async (c) => {
   if (!correoListo(c.env)) return c.redirect('/olvide-contrasena')
-  const email = String((await c.req.parseBody()).email ?? '').trim().toLowerCase().slice(0, 160)
+  const f = await c.req.parseBody()
+  const email = String(f.email ?? '').trim().toLowerCase().slice(0, 160)
+  const ip = await claveIp(c)
+  if (await excedido(c.env.DB, 'olvideIp', ip))
+    return pagina(c, 'Intenta más tarde', <section class="formulario"><h1>Intenta más tarde</h1><p>Recibimos demasiadas solicitudes desde esta conexión. Espera una hora e inténtalo de nuevo.</p></section>, 429)
+  if (!(await turnstileValido(c, f['cf-turnstile-response']))) return c.redirect('/olvide-contrasena')
+  await registrarIntento(c.env.DB, 'olvideIp', ip)
   const u = await c.env.DB.prepare('SELECT id, nombre FROM usuarios WHERE email = ?').bind(email).first<{ id: number; nombre: string }>()
   if (u) {
     const haceUnaHora = new Date(Date.now() - 3_600_000).toISOString()

@@ -6,6 +6,7 @@ import { precioVigente, aplicarCupon } from '../lib/precios'
 import { pagina, conIva, fechaMx, type Ctx } from '../lib/pagina'
 import { Error } from '../views/componentes'
 import { tarjetaConfigurada, crearPreferencia, conciliarPagoMP, firmaValida, MSI_MINIMO_CENT, MSI_MAXIMO } from '../lib/mercadopago'
+import { excedido, registrarIntento } from '../lib/limites'
 import { avisarAdmins, avisoPagoReportado } from '../lib/correo'
 import { REGIMENES, USOS_CFDI, validarDatosFiscales, nombreRegimen, nombreUso, type DatosFiscales } from '../lib/facturacion'
 
@@ -58,8 +59,14 @@ pagos.post('/productos/:slug/inscribir', async (c) => {
   let cuponId: number | null = null
   let descuento = 0
   if (codigo) {
+    const claveCupon = `usuario:${u.id}`
+    if (await excedido(c.env.DB, 'cuponUsuario', claveCupon))
+      return c.redirect(`/productos/${slug}?cupon_error=${encodeURIComponent('Demasiados códigos inválidos. Intenta en una hora.')}`)
     const r = await aplicarCupon(c.env.DB, codigo, p.id, v.precio_cent)
-    if (!r.ok) return c.redirect(`/productos/${slug}?cupon_error=${encodeURIComponent(r.error)}`)
+    if (!r.ok) {
+      await registrarIntento(c.env.DB, 'cuponUsuario', claveCupon)
+      return c.redirect(`/productos/${slug}?cupon_error=${encodeURIComponent(r.error)}`)
+    }
     cuponId = r.cupon.id
     descuento = r.descuento
   }

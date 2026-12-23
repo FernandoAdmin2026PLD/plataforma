@@ -44,3 +44,10 @@ export const Error: FC<{ mensaje?: string }> = ({ mensaje }) =>
 
 export const etiquetaFracciones = (f: string) =>
   f === 'Transversal' ? f : `${/,| y | a /.test(f) ? 'Fracciones' : 'Fracción'} ${f}`
+
+// Casilla anti-robots de Cloudflare; solo aparece si hay llave configurada.
+export const Turnstile: FC<{ llave?: string }> = ({ llave }) =>
+  llave ? <>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    <div class="cf-turnstile" data-sitekey={llave} data-language="es"></div>
+  </> : null

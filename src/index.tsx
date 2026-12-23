@@ -15,9 +15,11 @@ import { precioVigente, preciosVigentes } from './lib/precios'
 import { fechaCorta as fechaCortaMx } from './routes/novedades'
 import { constancias } from './routes/constancias'
 import { pesosExactos } from './lib/types'
-import { TarjetaAula, TarjetaProducto, TarjetaRuta, Error, etiquetaFracciones } from './views/componentes'
+import { TarjetaAula, TarjetaProducto, TarjetaRuta, Error, etiquetaFracciones, Turnstile } from './views/componentes'
+import { claveIp, excedido, registrarIntento, turnstileValido, limpiarIntentos } from './lib/limites'
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>()
+app.onError((err, c) => { console.error('Error en', c.req.method, c.req.path, err); return c.text('Ocurrió un error. Intenta de nuevo.', 500) })
 
 // Rechaza formularios enviados desde otros sitios (CSRF).
 app.use('*', async (c, next) => {
@@ -27,6 +29,13 @@ app.use('*', async (c, next) => {
   }
   c.set('usuario', await usuarioActual(c))
   await next()
+  // Encabezados de seguridad (sin pisar los que ya puso una ruta).
+  const h = c.res.headers
+  if (!h.has('X-Content-Type-Options')) h.set('X-Content-Type-Options', 'nosniff')
+  if (!h.has('X-Frame-Options')) h.set('X-Frame-Options', 'DENY')
+  if (!h.has('Referrer-Policy')) h.set('Referrer-Policy', 'strict-origin-when-cross-origin')
+  if (!h.has('Permissions-Policy')) h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  if (new URL(c.req.url).protocol === 'https:' && !h.has('Strict-Transport-Security')) h.set('Strict-Transport-Security', 'max-age=31536000')
 })
 
 const rutasActivas = (db: D1Database) =>
@@ -143,7 +152,7 @@ app.get('/productos/:slug', async (c) => {
 
 const siguienteSeguro = (s?: string) => (s && s.startsWith('/') && !s.startsWith('//') ? s : '/mi-cuenta')
 
-const FormRegistro = ({ rutas, error, valores, siguiente }: { rutas: Ruta[]; error?: string; valores?: Record<string, string>; siguiente: string }) => (
+const FormRegistro = ({ rutas, error, valores, siguiente, turnstile }: { rutas: Ruta[]; error?: string; valores?: Record<string, string>; siguiente: string; turnstile?: string }) => (
   <section class="formulario">
     <h1>Crear cuenta</h1>
     <Error mensaje={error} />
@@ -160,6 +169,7 @@ const FormRegistro = ({ rutas, error, valores, siguiente }: { rutas: Ruta[]; err
       </label>
       <label class="casilla"><input type="checkbox" name="aviso" required /> He leído y acepto el aviso de privacidad</label>
       <label class="casilla"><input type="checkbox" name="promos" /> Deseo recibir información de cursos y novedades (opcional)</label>
+      <Turnstile llave={turnstile} />
       <button type="submit" class="boton">Crear cuenta</button>
     </form>
     <p>¿Ya tienes cuenta? <a href={`/entrar?siguiente=${encodeURIComponent(siguiente)}`}>Entra aquí</a></p>
@@ -169,7 +179,7 @@ const FormRegistro = ({ rutas, error, valores, siguiente }: { rutas: Ruta[]; err
 app.get('/registro', async (c) => {
   if (c.get('usuario')) return c.redirect('/mi-cuenta')
   const { results } = await rutasActivas(c.env.DB)
-  return pagina(c, 'Crear cuenta', <FormRegistro rutas={results} valores={{ ruta: c.req.query('ruta') ?? '' }} siguiente={siguienteSeguro(c.req.query('siguiente'))} />)
+  return pagina(c, 'Crear cuenta', <FormRegistro rutas={results} valores={{ ruta: c.req.query('ruta') ?? '' }} siguiente={siguienteSeguro(c.req.query('siguiente'))} turnstile={c.env.TURNSTILE_SITE_KEY} />)
 })
 
 app.post('/registro', async (c) => {
@@ -183,7 +193,10 @@ app.post('/registro', async (c) => {
   const siguiente = siguienteSeguro(String(f.siguiente ?? ''))
   const { results: rutas } = await rutasActivas(c.env.DB)
   const ruta = rutas.find((r) => r.slug === valores.ruta)
-  const fallo = (error: string) => pagina(c, 'Crear cuenta', <FormRegistro rutas={rutas} error={error} valores={valores} siguiente={siguiente} />, 400)
+  const fallo = (error: string, status: 400 | 429 = 400) => pagina(c, 'Crear cuenta', <FormRegistro rutas={rutas} error={error} valores={valores} siguiente={siguiente} turnstile={c.env.TURNSTILE_SITE_KEY} />, status)
+  const ipReg = await claveIp(c)
+  if (await excedido(c.env.DB, 'registroIp', ipReg)) return fallo('Se crearon demasiadas cuentas desde esta conexión. Intenta más tarde.', 429)
+  if (!(await turnstileValido(c, f['cf-turnstile-response']))) return fallo('Confirma que no eres un robot.')
 
   if (!valores.nombre || valores.nombre.length > 120) return fallo('Escribe tu nombre completo.')
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valores.email) || valores.email.length > 160) return fallo('Escribe un correo válido.')
@@ -194,6 +207,7 @@ app.post('/registro', async (c) => {
   const existe = await c.env.DB.prepare('SELECT 1 FROM usuarios WHERE email = ?').bind(valores.email).first()
   if (existe) return fallo('Ya existe una cuenta con ese correo. Entra con tu contraseña.')
 
+  await registrarIntento(c.env.DB, 'registroIp', ipReg)
   const res = await c.env.DB.prepare('INSERT INTO usuarios (email, nombre, password_hash, ruta_id, acepta_promos) VALUES (?, ?, ?, ?, ?)')
     .bind(valores.email, valores.nombre, await hashPassword(password), ruta.id, f.promos ? 1 : 0)
     .run()
@@ -225,10 +239,19 @@ app.post('/entrar', async (c) => {
   const f = await c.req.parseBody()
   const email = String(f.email ?? '').trim().toLowerCase()
   const siguiente = siguienteSeguro(String(f.siguiente ?? ''))
+  const ip = await claveIp(c)
+  const claveCorreo = 'correo:' + email.slice(0, 160)
+  if ((await excedido(c.env.DB, 'entrarCorreo', claveCorreo)) || (await excedido(c.env.DB, 'entrarIp', ip)))
+    return pagina(c, 'Entrar', <FormEntrar error="Demasiados intentos. Espera 15 minutos o crea una contraseña nueva con «¿Olvidaste tu contraseña?»." email={email} siguiente={siguiente} />, 429)
   const u = await c.env.DB.prepare('SELECT id, password_hash FROM usuarios WHERE email = ?').bind(email).first<{ id: number; password_hash: string }>()
   // Mismo mensaje si el correo no existe o la contraseña no coincide.
-  if (!u || !(await verificarPassword(String(f.password ?? ''), u.password_hash)))
+  if (!u || !(await verificarPassword(String(f.password ?? ''), u.password_hash))) {
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO limites_intentos (tipo, clave) VALUES ('entrarCorreo', ?)").bind(claveCorreo),
+      c.env.DB.prepare("INSERT INTO limites_intentos (tipo, clave) VALUES ('entrarIp', ?)").bind(ip),
+    ])
     return pagina(c, 'Entrar', <FormEntrar error="Correo o contraseña incorrectos." email={email} siguiente={siguiente} />, 401)
+  }
   await crearSesion(c, u.id)
   return c.redirect(siguiente)
 })
@@ -324,5 +347,6 @@ export default {
   // Cron diario (wrangler.jsonc → triggers.crons): recordatorios de sesiones en vivo.
   async scheduled(_evento: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(enviarRecordatorios(env))
+    ctx.waitUntil(limpiarIntentos(env.DB))
   },
 }

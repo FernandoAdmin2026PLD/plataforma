@@ -4,7 +4,7 @@ import type { Env, Vars } from './types'
 
 export type Ctx = Context<{ Bindings: Env; Variables: Vars }>
 
-export const pagina = (c: Ctx, titulo: string, contenido: any, status: 200 | 400 | 401 | 403 | 404 = 200) =>
+export const pagina = (c: Ctx, titulo: string, contenido: any, status: 200 | 400 | 401 | 403 | 404 | 429 = 200) =>
   c.html(
     <Layout titulo={titulo} usuario={c.get('usuario')} admin={esAdmin(c)} nombreInstituto={c.env.NOMBRE_INSTITUTO}
       url={c.req.url} meta={c.get('meta')} privada={/^\/(admin|aula|pagos|mi-cuenta|entrar|registro|restablecer|olvide-contrasena)(\/|$)/.test(c.req.path)}>
