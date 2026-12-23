@@ -38,7 +38,7 @@ npm run typecheck
 
 ## Reglas del negocio
 
-- No mencionar ni ligar a Zuberd y Asociados con el instituto en el sitio.
+- Zuberd y Asociados, S.C. recibe los pagos y factura: aparece solo en la página de pago (titular de la cuenta y facturación). En el resto del sitio no se menciona.
 - No mencionar a la expositora como corredora pública (está en licencia) ni como mediadora.
 - Pagos en la fase 1: SPEI con validación manual en el panel de administración; todo se factura.
 

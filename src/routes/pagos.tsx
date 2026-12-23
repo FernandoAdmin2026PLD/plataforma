@@ -93,7 +93,10 @@ const VistaPago = ({ c, pago, error }: { c: Ctx; pago: Pago; error?: string }) =
             <button type="submit" class="boton">Ya realicé mi pago</button>
           </form>
         )}
-        {c.env.CONTACTO_PAGOS && <p>Para tu factura, envía tu Constancia de Situación Fiscal a {c.env.CONTACTO_PAGOS}.</p>}
+        {c.env.TITULAR && <p class="leyenda">El pago lo recibe y factura {c.env.TITULAR}.</p>}
+        {c.env.CONTACTO_PAGOS && (
+          <p>Para tu factura, envía tu Constancia de Situación Fiscal a <a href={`mailto:${c.env.CONTACTO_PAGOS}`}>{c.env.CONTACTO_PAGOS}</a>.</p>
+        )}
       </>
     )}
   </section>
