@@ -234,7 +234,7 @@ const FormProducto = ({ p, rutas, error }: { p: ProductoEdit; rutas: Ruta[]; err
       <label>Calificación mínima para aprobar (%)<input name="examen_minimo" inputmode="numeric" value={String(p.examen_minimo)} /></label>
     </div>
     <div class="dos-columnas">
-      <label>Precio de la DC-3 en pesos, antes de IVA (vacío = no se ofrece)<input name="dc3_precio" inputmode="decimal" value={p.dc3_precio_cent !== null ? String(p.dc3_precio_cent / 100) : ''} /></label>
+      <label>Precio de la DC-3 en pesos, antes de IVA (vacío = no se ofrece; solo cursos registrados en el Directorio de la STPS de la expositora)<input name="dc3_precio" inputmode="decimal" value={p.dc3_precio_cent !== null ? String(p.dc3_precio_cent / 100) : ''} /></label>
       <label>Área temática para la DC-3 (catálogo de la STPS)<input name="dc3_area_tematica" maxlength={120} value={p.dc3_area_tematica} placeholder="Clave y nombre del área temática" /></label>
     </div>
     <fieldset class="rutas-producto">
@@ -477,7 +477,7 @@ admin.post('/preguntas/:id', async (c) => {
 
 // ---------- Alertas normativas ----------
 
-type FilaAlerta = { id: number; titulo: string; resumen: string; cuerpo: string; fuente_url: string; publicada_en: string | null; rutas?: string | null }
+type FilaAlerta = { id: number; titulo: string; resumen: string; cuerpo: string; fuente_url: string; publicada_en: string | null; imagen?: string; fecha_oficial?: string | null; rutas?: string | null }
 
 admin.get('/alertas', async (c) => {
   const { results } = await c.env.DB.prepare(
@@ -529,6 +529,10 @@ const FormAlerta = ({ a, rutas, ligadas, error }: { a: Partial<FilaAlerta>; ruta
     <label>Resumen (una o dos líneas)<textarea name="resumen" rows={2} maxlength={400}>{a.resumen ?? ''}</textarea></label>
     <label>Texto completo<textarea name="cuerpo" rows={8} maxlength={6000}>{a.cuerpo ?? ''}</textarea></label>
     <label>Enlace a la fuente oficial (opcional)<input name="fuente_url" type="url" maxlength={400} value={a.fuente_url ?? ''} placeholder="https://www.dof.gob.mx/..." /></label>
+    <div class="dos-columnas">
+      <label>Fecha de la publicación oficial (opcional)<input name="fecha_oficial" type="date" value={a.fecha_oficial ?? ''} /></label>
+      <label>Imagen (opcional, ruta dentro del sitio)<input name="imagen" maxlength={200} value={a.imagen ?? ''} placeholder="/img/novedades/archivo.jpg" /></label>
+    </div>
     <fieldset class="rutas-producto">
       <legend>¿A quién aplica? (sin marcar = a todos)</legend>
       {rutas.map((r) => <label class="casilla"><input type="checkbox" name="rutas" value={String(r.id)} checked={ligadas.includes(r.id)} /> {r.nombre}</label>)}
@@ -542,11 +546,13 @@ async function leerAlerta(c: any) {
   const f = await c.req.parseBody({ all: true })
   const t = (k: string, max: number) => String(Array.isArray(f[k]) ? f[k][0] : f[k] ?? '').trim().slice(0, max)
   const rutasRaw = f.rutas === undefined ? [] : Array.isArray(f.rutas) ? f.rutas : [f.rutas]
-  const a = { titulo: t('titulo', 160), resumen: t('resumen', 400), cuerpo: t('cuerpo', 6000), fuente_url: t('fuente_url', 400) }
+  const fecha = t('fecha_oficial', 10)
+  const a = { titulo: t('titulo', 160), resumen: t('resumen', 400), cuerpo: t('cuerpo', 6000), fuente_url: t('fuente_url', 400), imagen: t('imagen', 200), fecha_oficial: /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : null }
   const ligadas = rutasRaw.map((x: unknown) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0)
   let error: string | undefined
   if (!a.titulo) error = 'Escribe el título.'
   else if (a.fuente_url && !/^https:\/\/[^\s]+$/.test(a.fuente_url)) error = 'El enlace debe empezar con https://'
+  else if (a.imagen && !/^\/img\/[a-z0-9\/_.-]+\.(jpg|jpeg|png|webp)$/i.test(a.imagen)) error = 'La imagen debe ser una ruta del sitio, por ejemplo /img/novedades/archivo.jpg'
   return { a, ligadas, error }
 }
 
@@ -564,7 +570,7 @@ admin.post('/alertas/nueva', async (c) => {
   const { results: rutas } = await leerRutas(c.env.DB)
   const { a, ligadas, error } = await leerAlerta(c)
   if (error) return pagina(c, 'Nueva alerta', <><h1>Nueva alerta</h1><Menu activo="/admin/alertas" /><FormAlerta a={a} rutas={rutas} ligadas={ligadas} error={error} /></>, 400)
-  const res = await c.env.DB.prepare('INSERT INTO alertas (titulo, resumen, cuerpo, fuente_url) VALUES (?, ?, ?, ?)').bind(a.titulo, a.resumen, a.cuerpo, a.fuente_url).run()
+  const res = await c.env.DB.prepare('INSERT INTO alertas (titulo, resumen, cuerpo, fuente_url, imagen, fecha_oficial) VALUES (?, ?, ?, ?, ?, ?)').bind(a.titulo, a.resumen, a.cuerpo, a.fuente_url, a.imagen, a.fecha_oficial).run()
   await c.env.DB.batch(guardarRutasAlerta(c.env.DB, Number(res.meta.last_row_id), ligadas))
   return c.redirect('/admin/alertas')
 })
@@ -584,7 +590,7 @@ admin.post('/alertas/:id', async (c) => {
   const { a, ligadas, error } = await leerAlerta(c)
   if (error) return pagina(c, 'Editar alerta', <><h1>Editar alerta</h1><Menu activo="/admin/alertas" /><FormAlerta a={{ ...a, id }} rutas={rutas} ligadas={ligadas} error={error} /></>, 400)
   await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE alertas SET titulo = ?, resumen = ?, cuerpo = ?, fuente_url = ? WHERE id = ?').bind(a.titulo, a.resumen, a.cuerpo, a.fuente_url, id),
+    c.env.DB.prepare('UPDATE alertas SET titulo = ?, resumen = ?, cuerpo = ?, fuente_url = ?, imagen = ?, fecha_oficial = ? WHERE id = ?').bind(a.titulo, a.resumen, a.cuerpo, a.fuente_url, a.imagen, a.fecha_oficial, id),
     ...guardarRutasAlerta(c.env.DB, id, ligadas),
   ])
   return c.redirect('/admin/alertas')
