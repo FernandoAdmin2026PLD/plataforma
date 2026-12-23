@@ -5,6 +5,7 @@ import { hashPassword, verificarPassword, crearSesion, usuarioActual, cerrarSesi
 import { pagina } from './lib/pagina'
 import { pagos, listarPagosUsuario } from './routes/pagos'
 import { admin } from './routes/admin'
+import { herramientas } from './routes/herramientas'
 import { pesosExactos } from './lib/types'
 import { TarjetaProducto, TarjetaRuta, Error } from './views/componentes'
 
@@ -38,6 +39,10 @@ app.get('/', async (c) => {
         <p>Elige tu actividad y encuentra solo lo que te aplica: cursos, talleres, documentos y herramientas.</p>
         <a class="boton" href="/registro">Crear mi cuenta gratis</a>
       </section>
+      <a class="aviso-herramienta" href="/herramientas/umbrales">
+        <strong>Calculadora de umbrales gratuita</strong>
+        <span>¿Tu operación requiere identificar al cliente o dar aviso? Revísalo en segundos →</span>
+      </a>
       <h2>¿Cuál es tu actividad?</h2>
       <div class="rejilla">{rutas.map((r) => <TarjetaRuta r={r} />)}</div>
     </>
@@ -240,6 +245,7 @@ app.get('/mi-cuenta', async (c) => {
 
 app.route('/', pagos)
 app.route('/admin', admin)
+app.route('/herramientas', herramientas)
 
 app.notFound((c) => pagina(c, 'No encontrado', <h1>Página no encontrada</h1>, 404))
 

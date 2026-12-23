@@ -17,6 +17,9 @@
   ],
   "vars": {
     "NOMBRE_INSTITUTO": "ZipPoint",
+    // UMA diaria vigente (INEGI, DOF 09/01/2026). Actualizar cada 1 de febrero.
+    "UMA_DIARIA": "117.31",
+    "UMA_VIGENCIA": "1 de febrero de 2026 al 31 de enero de 2027",
     // Correos con acceso al panel de administración (separados por coma).
     "ADMIN_EMAILS": "zubillagafernando@gmail.com,angelica.verde@zuberdyasociados.com",
     // Datos bancarios para SPEI: Zuberd y Asociados recibe los pagos y factura.
