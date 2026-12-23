@@ -93,3 +93,13 @@ h2{font-size:24px;margin:44px 0 16px;color:var(--marino)}
 .cuestionario .opcion input{padding:0;border-radius:4px}
 .cuestionario .opcion small{font-weight:400}
 .cuestionario fieldset .opcion + .opcion{border-top:1px solid var(--borde)}
+.fila{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.fila label{margin:0;min-width:220px}
+.tabla-desliza{overflow-x:auto;margin:16px 0}
+.tabla-calendario td,.tabla-calendario th{white-space:nowrap}
+.tabla-calendario td:first-child{text-transform:capitalize}
+.destacada{background:#FFF7EA}
+.marca{color:var(--naranja);font-weight:700;margin-left:2px}
+.bloque{display:block;color:var(--suave);font-size:13px}
+.fechas-clave li{margin:6px 0}
+.sin-corte{white-space:nowrap}
