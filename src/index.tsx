@@ -1,0 +1,232 @@
+import { Hono } from 'hono'
+import type { Env, Vars, Producto, Ruta } from './lib/types'
+import { pesos } from './lib/types'
+import { hashPassword, verificarPassword, crearSesion, usuarioActual, cerrarSesion } from './lib/auth'
+import { Layout } from './views/layout'
+import { TarjetaProducto, TarjetaRuta, Error } from './views/componentes'
+
+const app = new Hono<{ Bindings: Env; Variables: Vars }>()
+
+// Rechaza formularios enviados desde otros sitios (CSRF).
+app.use('*', async (c, next) => {
+  if (c.req.method === 'POST') {
+    const origen = c.req.header('Origin')
+    if (origen && origen !== new URL(c.req.url).origin) return c.text('Origen no permitido', 403)
+  }
+  c.set('usuario', await usuarioActual(c))
+  await next()
+})
+
+const pagina = (c: any, titulo: string, contenido: any, status = 200) =>
+  c.html(
+    <Layout titulo={titulo} usuario={c.get('usuario')} nombreInstituto={c.env.NOMBRE_INSTITUTO}>
+      {contenido}
+    </Layout>,
+    status
+  )
+
+const rutasActivas = (db: D1Database) =>
+  db.prepare('SELECT id, slug, nombre, descripcion, fracciones FROM rutas WHERE activa = 1 ORDER BY orden').all<Ruta>()
+
+const COLUMNAS_PRODUCTO = 'p.id, p.slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.con_constancia'
+
+// ---------- Páginas públicas ----------
+
+app.get('/', async (c) => {
+  const { results: rutas } = await rutasActivas(c.env.DB)
+  return pagina(
+    c,
+    'Inicio',
+    <>
+      <section class="portada">
+        <h1>Capacitación en prevención de lavado de dinero, por tipo de sujeto obligado</h1>
+        <p>Elige tu actividad y encuentra solo lo que te aplica: cursos, talleres, documentos y herramientas.</p>
+        <a class="boton" href="/registro">Crear mi cuenta gratis</a>
+      </section>
+      <h2>¿Cuál es tu actividad?</h2>
+      <div class="rejilla">{rutas.map((r) => <TarjetaRuta r={r} />)}</div>
+    </>
+  )
+})
+
+app.get('/rutas', async (c) => {
+  const { results: rutas } = await rutasActivas(c.env.DB)
+  return pagina(c, 'Rutas', <><h1>Rutas por tipo de sujeto obligado</h1><div class="rejilla">{rutas.map((r) => <TarjetaRuta r={r} />)}</div></>)
+})
+
+app.get('/rutas/:slug', async (c) => {
+  const ruta = await c.env.DB.prepare('SELECT id, slug, nombre, descripcion, fracciones FROM rutas WHERE slug = ? AND activa = 1')
+    .bind(c.req.param('slug')).first<Ruta>()
+  if (!ruta) return pagina(c, 'No encontrado', <h1>Ruta no encontrada</h1>, 404)
+  const { results } = await c.env.DB.prepare(
+    `SELECT ${COLUMNAS_PRODUCTO} FROM productos p JOIN producto_rutas pr ON pr.producto_id = p.id
+     WHERE pr.ruta_id = ? AND p.publicado = 1 ORDER BY p.precio_cent = 0 DESC, p.titulo`
+  ).bind(ruta.id).all<Producto>()
+  return pagina(
+    c,
+    ruta.nombre,
+    <>
+      <p class="migas"><a href="/rutas">Rutas</a> › {ruta.nombre}</p>
+      <h1>{ruta.nombre}</h1>
+      <p>{ruta.descripcion} Art. 17, fracción {ruta.fracciones} de la LFPIORPI.</p>
+      {results.length ? <div class="rejilla">{results.map((p) => <TarjetaProducto p={p} />)}</div> : <p>Muy pronto habrá contenido para esta ruta.</p>}
+    </>
+  )
+})
+
+app.get('/catalogo', async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT ${COLUMNAS_PRODUCTO} FROM productos p WHERE p.publicado = 1 ORDER BY p.titulo`).all<Producto>()
+  return pagina(c, 'Catálogo', <><h1>Catálogo</h1><div class="rejilla">{results.map((p) => <TarjetaProducto p={p} />)}</div></>)
+})
+
+app.get('/productos/:slug', async (c) => {
+  const p = await c.env.DB.prepare(`SELECT ${COLUMNAS_PRODUCTO} FROM productos p WHERE p.slug = ? AND p.publicado = 1`)
+    .bind(c.req.param('slug')).first<Producto>()
+  if (!p) return pagina(c, 'No encontrado', <h1>Producto no encontrado</h1>, 404)
+  const usuario = c.get('usuario')
+  const inscrito = usuario
+    ? await c.env.DB.prepare('SELECT 1 FROM inscripciones WHERE usuario_id = ? AND producto_id = ?').bind(usuario.id, p.id).first()
+    : null
+  return pagina(
+    c,
+    p.titulo,
+    <article class="ficha">
+      <p class="migas"><a href="/catalogo">Catálogo</a> › {p.titulo}</p>
+      <h1>{p.titulo}</h1>
+      <p class="resumen">{p.resumen}</p>
+      {p.descripcion && <p>{p.descripcion}</p>}
+      {p.expositor && <p><strong>Imparte:</strong> {p.expositor}</p>}
+      <p class="precio">{pesos(p.precio_cent)}{p.con_constancia ? ' · Incluye constancia' : ''}</p>
+      {inscrito ? (
+        <a class="boton" href="/mi-cuenta">Ya tienes acceso</a>
+      ) : usuario ? (
+        <p class="nota">La compra en línea estará disponible pronto. Por ahora, el pago es por transferencia SPEI.</p>
+      ) : (
+        <a class="boton" href={`/registro?siguiente=/productos/${p.slug}`}>Crea tu cuenta para inscribirte</a>
+      )}
+    </article>
+  )
+})
+
+// ---------- Cuentas ----------
+
+const siguienteSeguro = (s?: string) => (s && s.startsWith('/') && !s.startsWith('//') ? s : '/mi-cuenta')
+
+const FormRegistro = ({ rutas, error, valores, siguiente }: { rutas: Ruta[]; error?: string; valores?: Record<string, string>; siguiente: string }) => (
+  <section class="formulario">
+    <h1>Crear cuenta</h1>
+    <Error mensaje={error} />
+    <form method="post" action="/registro">
+      <input type="hidden" name="siguiente" value={siguiente} />
+      <label>Nombre completo<input name="nombre" required maxlength={120} value={valores?.nombre ?? ''} /></label>
+      <label>Correo electrónico<input name="email" type="email" required maxlength={160} value={valores?.email ?? ''} /></label>
+      <label>Contraseña (mínimo 10 caracteres)<input name="password" type="password" required minlength={10} maxlength={200} /></label>
+      <label>Tu actividad
+        <select name="ruta" required>
+          <option value="">Elige una opción</option>
+          {rutas.map((r) => <option value={r.slug} selected={valores?.ruta === r.slug}>{r.nombre}</option>)}
+        </select>
+      </label>
+      <label class="casilla"><input type="checkbox" name="aviso" required /> He leído y acepto el aviso de privacidad</label>
+      <label class="casilla"><input type="checkbox" name="promos" /> Deseo recibir información de cursos y novedades (opcional)</label>
+      <button type="submit" class="boton">Crear cuenta</button>
+    </form>
+    <p>¿Ya tienes cuenta? <a href={`/entrar?siguiente=${encodeURIComponent(siguiente)}`}>Entra aquí</a></p>
+  </section>
+)
+
+app.get('/registro', async (c) => {
+  if (c.get('usuario')) return c.redirect('/mi-cuenta')
+  const { results } = await rutasActivas(c.env.DB)
+  return pagina(c, 'Crear cuenta', <FormRegistro rutas={results} siguiente={siguienteSeguro(c.req.query('siguiente'))} />)
+})
+
+app.post('/registro', async (c) => {
+  const f = await c.req.parseBody()
+  const valores = {
+    nombre: String(f.nombre ?? '').trim(),
+    email: String(f.email ?? '').trim().toLowerCase(),
+    ruta: String(f.ruta ?? ''),
+  }
+  const password = String(f.password ?? '')
+  const siguiente = siguienteSeguro(String(f.siguiente ?? ''))
+  const { results: rutas } = await rutasActivas(c.env.DB)
+  const ruta = rutas.find((r) => r.slug === valores.ruta)
+  const fallo = (error: string) => pagina(c, 'Crear cuenta', <FormRegistro rutas={rutas} error={error} valores={valores} siguiente={siguiente} />, 400)
+
+  if (!valores.nombre || valores.nombre.length > 120) return fallo('Escribe tu nombre completo.')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valores.email) || valores.email.length > 160) return fallo('Escribe un correo válido.')
+  if (password.length < 10 || password.length > 200) return fallo('La contraseña debe tener al menos 10 caracteres.')
+  if (!ruta) return fallo('Elige tu actividad.')
+  if (!f.aviso) return fallo('Para crear tu cuenta debes aceptar el aviso de privacidad.')
+
+  const existe = await c.env.DB.prepare('SELECT 1 FROM usuarios WHERE email = ?').bind(valores.email).first()
+  if (existe) return fallo('Ya existe una cuenta con ese correo. Entra con tu contraseña.')
+
+  const res = await c.env.DB.prepare('INSERT INTO usuarios (email, nombre, password_hash, ruta_id, acepta_promos) VALUES (?, ?, ?, ?, ?)')
+    .bind(valores.email, valores.nombre, await hashPassword(password), ruta.id, f.promos ? 1 : 0)
+    .run()
+  await crearSesion(c, Number(res.meta.last_row_id))
+  return c.redirect(siguiente)
+})
+
+const FormEntrar = ({ error, email, siguiente }: { error?: string; email?: string; siguiente: string }) => (
+  <section class="formulario">
+    <h1>Entrar</h1>
+    <Error mensaje={error} />
+    <form method="post" action="/entrar">
+      <input type="hidden" name="siguiente" value={siguiente} />
+      <label>Correo electrónico<input name="email" type="email" required value={email ?? ''} /></label>
+      <label>Contraseña<input name="password" type="password" required /></label>
+      <button type="submit" class="boton">Entrar</button>
+    </form>
+    <p>¿No tienes cuenta? <a href={`/registro?siguiente=${encodeURIComponent(siguiente)}`}>Créala aquí</a></p>
+  </section>
+)
+
+app.get('/entrar', (c) => {
+  if (c.get('usuario')) return c.redirect('/mi-cuenta')
+  return pagina(c, 'Entrar', <FormEntrar siguiente={siguienteSeguro(c.req.query('siguiente'))} />)
+})
+
+app.post('/entrar', async (c) => {
+  const f = await c.req.parseBody()
+  const email = String(f.email ?? '').trim().toLowerCase()
+  const siguiente = siguienteSeguro(String(f.siguiente ?? ''))
+  const u = await c.env.DB.prepare('SELECT id, password_hash FROM usuarios WHERE email = ?').bind(email).first<{ id: number; password_hash: string }>()
+  // Mismo mensaje si el correo no existe o la contraseña no coincide.
+  if (!u || !(await verificarPassword(String(f.password ?? ''), u.password_hash)))
+    return pagina(c, 'Entrar', <FormEntrar error="Correo o contraseña incorrectos." email={email} siguiente={siguiente} />, 401)
+  await crearSesion(c, u.id)
+  return c.redirect(siguiente)
+})
+
+app.post('/salir', async (c) => {
+  await cerrarSesion(c)
+  return c.redirect('/')
+})
+
+app.get('/mi-cuenta', async (c) => {
+  const usuario = c.get('usuario')
+  if (!usuario) return c.redirect('/entrar?siguiente=/mi-cuenta')
+  const ruta = usuario.ruta_id
+    ? await c.env.DB.prepare('SELECT id, slug, nombre, descripcion, fracciones FROM rutas WHERE id = ?').bind(usuario.ruta_id).first<Ruta>()
+    : null
+  const { results: mios } = await c.env.DB.prepare(
+    `SELECT ${COLUMNAS_PRODUCTO} FROM productos p JOIN inscripciones i ON i.producto_id = p.id WHERE i.usuario_id = ? ORDER BY i.creado_en DESC`
+  ).bind(usuario.id).all<Producto>()
+  return pagina(
+    c,
+    'Mi cuenta',
+    <>
+      <h1>Hola, {usuario.nombre.split(' ')[0]}</h1>
+      {ruta && <p>Tu ruta: <a href={`/rutas/${ruta.slug}`}>{ruta.nombre}</a></p>}
+      <h2>Mis cursos y materiales</h2>
+      {mios.length ? <div class="rejilla">{mios.map((p) => <TarjetaProducto p={p} />)}</div> : <p>Todavía no tienes cursos. <a href={ruta ? `/rutas/${ruta.slug}` : '/catalogo'}>Explora lo que te aplica</a>.</p>}
+    </>
+  )
+})
+
+app.notFound((c) => pagina(c, 'No encontrado', <h1>Página no encontrada</h1>, 404))
+
+export default app

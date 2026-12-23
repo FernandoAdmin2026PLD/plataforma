@@ -1,0 +1,43 @@
+import type { FC, PropsWithChildren } from 'hono/jsx'
+import type { Usuario } from '../lib/types'
+
+type Props = PropsWithChildren<{ titulo: string; usuario: Usuario | null; nombreInstituto: string }>
+
+export const Layout: FC<Props> = ({ titulo, usuario, nombreInstituto, children }) => (
+  <html lang="es">
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <title>{`${titulo} · ${nombreInstituto}`}</title>
+      <link rel="stylesheet" href="/estilos.css" />
+    </head>
+    <body>
+      <header class="barra">
+        <div class="contenedor barra-int">
+          <a href="/" class="marca">{nombreInstituto}</a>
+          <nav>
+            <a href="/rutas">Rutas</a>
+            <a href="/catalogo">Catálogo</a>
+            {usuario ? (
+              <>
+                <a href="/mi-cuenta">Mi cuenta</a>
+                <form method="post" action="/salir" class="en-linea">
+                  <button type="submit" class="enlace">Salir</button>
+                </form>
+              </>
+            ) : (
+              <>
+                <a href="/entrar">Entrar</a>
+                <a href="/registro" class="boton boton-chico">Crear cuenta</a>
+              </>
+            )}
+          </nav>
+        </div>
+      </header>
+      <main class="contenedor">{children}</main>
+      <footer class="pie">
+        <div class="contenedor">© {new Date().getFullYear()} {nombreInstituto}</div>
+      </footer>
+    </body>
+  </html>
+)

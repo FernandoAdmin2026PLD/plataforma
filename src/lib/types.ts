@@ -1,0 +1,37 @@
+export type Env = {
+  DB: D1Database
+  NOMBRE_INSTITUTO: string
+}
+
+export type Usuario = {
+  id: number
+  email: string
+  nombre: string
+  ruta_id: number | null
+  rol: 'alumno' | 'admin'
+}
+
+export type Ruta = {
+  id: number
+  slug: string
+  nombre: string
+  descripcion: string
+  fracciones: string
+}
+
+export type Producto = {
+  id: number
+  slug: string
+  tipo: 'curso' | 'taller' | 'documento' | 'simulador' | 'membresia'
+  titulo: string
+  resumen: string
+  descripcion: string
+  expositor: string
+  precio_cent: number
+  con_constancia: number
+}
+
+export type Vars = { usuario: Usuario | null }
+
+export const pesos = (cent: number) =>
+  cent === 0 ? 'Gratis' : `$${(cent / 100).toLocaleString('es-MX', { minimumFractionDigits: 0 })} + IVA`
