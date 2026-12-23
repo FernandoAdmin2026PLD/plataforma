@@ -50,7 +50,7 @@ npm run typecheck
 - Aula en `/aula/:slug` (`src/routes/aula.tsx`): solo para inscritos vigentes o admin. Lecciones por producto en `/admin/productos/:id/lecciones` (orden, título, descripción, ID de video de Stream, duración). El alumno marca cada lección como completada.
 - Videos: Cloudflare Stream con URL firmada (`src/lib/stream.ts`, RS256 sin llamar a la API). Requiere `STREAM_CUSTOMER_CODE` y `STREAM_KEY_ID` en `wrangler.jsonc` y el secreto `STREAM_JWK` (campo `jwk` de la llave de firma, en base64). Cada video debe tener `requireSignedURLs = true`. Sin configuración, la lección muestra un aviso en lugar del video.
 - Examen del curso: en productos con `con_constancia = 1` la constancia exige completar las lecciones y aprobar el examen. Las preguntas con `producto_id` son del examen de ese curso (no salen en el simulador); `productos.examen_preguntas` (por intento, al azar) y `examen_minimo` (%) se editan en el producto. Cada intento guarda sus preguntas en `examenes_curso`; intentos ilimitados y sin mostrar respuestas correctas.
-- Constancia: tras aprobar, el alumno confirma su nombre (queda fijo) y se emite un folio `ZP-AAAA-XXXXXXXX` con QR de verificación. El PDF se genera al vuelo con pdf-lib (`src/lib/constancia.ts`) y se verifica en `/constancias/:folio`. La duración sale de `productos.duracion_horas`.
+- Constancia: tras aprobar, el alumno confirma su nombre (queda fijo) y se emite un folio `ZP-AAAA-XXXXXXXX` con QR de verificación. La constancia no lleva CURP (decisión de la expositora). El PDF se genera al vuelo con pdf-lib (`src/lib/constancia.ts`) y se verifica en `/constancias/:folio`. La duración sale de `productos.duracion_horas`.
 
 ## Productos
 
