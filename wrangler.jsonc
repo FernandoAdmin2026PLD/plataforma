@@ -9,8 +9,8 @@
     {
       "binding": "DB",
       "database_name": "plataforma-instituto",
-      // Se reemplaza por el ID real al crear la base en la cuenta de Cloudflare del instituto.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // Base D1 en la cuenta de Cloudflare del instituto.
+      "database_id": "56223d75-d44b-45f1-8735-08071a449e10",
       "migrations_dir": "migrations"
     }
   ],

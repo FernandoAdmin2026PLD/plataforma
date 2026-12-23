@@ -1,4 +1,4 @@
--- Datos de ejemplo para desarrollo local. No contiene datos personales reales.
+-- Catálogo inicial: rutas por tipo de sujeto obligado y primeros productos. Sin datos personales.
 
 INSERT INTO rutas (slug, nombre, descripcion, fracciones, orden) VALUES
  ('fedatarios', 'Fedatarios públicos', 'Notarías y corredurías públicas: identificación, avisos y capacitación anual.', 'XII', 1),

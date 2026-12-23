@@ -5,7 +5,7 @@ Plataforma propia donde cada sujeto obligado (notarios, corredores, inmobiliaria
 ## Stack
 
 - Cloudflare Workers con [Hono](https://hono.dev) y JSX del servidor (`hono/jsx`); sin framework de frontend.
-- D1 (SQLite) para datos; migraciones en `migrations/`, datos de ejemplo en `seed/seed.sql`.
+- D1 (SQLite) para datos; migraciones en `migrations/` (la 0002 carga el catálogo inicial).
 - Archivos estáticos en `public/`.
 - Más adelante: R2 (documentos, comprobantes, constancias) y Stream (videos protegidos).
 
@@ -13,7 +13,7 @@ Plataforma propia donde cada sujeto obligado (notarios, corredores, inmobiliaria
 
 ```
 npm install
-npm run db:migrate:local && npm run db:seed:local   # base local
+npm run db:migrate:local                            # base local con catálogo inicial
 npm run dev                                         # http://localhost:8787
 npm run typecheck
 ```
