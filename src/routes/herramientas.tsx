@@ -175,7 +175,7 @@ herramientas.get('/me-aplica', async (c) => {
               <ul>
                 <li>Darte de alta como sujeto obligado en el portal de Prevención de Lavado de Dinero del SAT.</li>
                 <li>Identificar a tus clientes y conocer quién es el beneficiario controlador cuando la operación alcance el umbral de identificación.</li>
-                <li>Integrar y conservar el expediente de cada cliente y la información de sus operaciones.</li>
+                <li>Integrar el expediente de cada cliente y conservarlo, junto con la información de sus operaciones, al menos 10 años desde la operación.</li>
                 <li>Presentar el aviso a más tardar el día 17 del mes siguiente cuando la operación alcance el umbral de aviso.</li>
               </ul>
               {ruta && (
