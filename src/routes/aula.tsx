@@ -1,6 +1,8 @@
 // Aula: lecciones en video (Cloudflare Stream con URL firmada), avance por lección y constancia en PDF.
 import { Hono } from 'hono'
 import type { Env, Vars, Producto } from '../lib/types'
+import { ListaArchivos } from './descargas'
+import type { Archivo } from '../lib/archivos'
 import { pagina, esAdmin, fechaMx, type Ctx } from '../lib/pagina'
 import { urlVideoFirmada } from '../lib/stream'
 import { pdfConstancia, nuevoFolio } from '../lib/constancia'
@@ -30,6 +32,7 @@ async function cargar(c: Ctx, slug: string) {
       .bind(usuario.id, p.id, new Date().toISOString()).first()
     if (!ok) return { redirigir: `/productos/${p.slug}` }
   }
+  const { results: archivos } = await c.env.DB.prepare('SELECT * FROM archivos WHERE producto_id = ? AND publicado = 1 ORDER BY orden, id').bind(p.id).all<Archivo>()
   const { results: lecciones } = await c.env.DB.prepare(
     'SELECT id, orden, titulo, descripcion, stream_uid, duracion_seg FROM lecciones WHERE producto_id = ? AND publicada = 1 ORDER BY orden, id'
   ).bind(p.id).all<Leccion>()
@@ -46,7 +49,7 @@ async function cargar(c: Ctx, slug: string) {
   ).bind(usuario.id, p.id).first<{ aciertos: number; total: number; aprobado: number; terminado_en: string }>()
   return {
     usuario, p, lecciones, completadas, hechas, terminado: lecciones.length > 0 && hechas === lecciones.length, constancia,
-    banco, aprobado: !!ultimo?.aprobado, ultimo,
+    banco, aprobado: !!ultimo?.aprobado, ultimo, archivos,
   }
 }
 
@@ -106,7 +109,7 @@ aula.get('/:slug', async (c) => {
   const d = await cargar(c, c.req.param('slug'))
   if ('redirigir' in d) return c.redirect(d.redirigir!)
   if ('error' in d) return pagina(c, 'No encontrado', <h1>Curso no encontrado</h1>, 404)
-  const { p, lecciones, completadas, hechas, terminado, constancia } = d
+  const { p, lecciones, completadas, hechas, terminado, constancia, archivos } = d
   const siguiente = lecciones.find((l) => !completadas.has(l.id)) ?? lecciones[0]
   return pagina(
     c,
@@ -116,7 +119,7 @@ aula.get('/:slug', async (c) => {
       <h1>{p.titulo}</h1>
       {p.expositor && <p class="leyenda">Imparte: {p.expositor}{p.duracion_horas ? ` · ${p.duracion_horas} horas` : ''}</p>}
       {p.fecha_evento && <SesionEnVivo p={p} />}
-      {lecciones.length === 0 ? (
+      {lecciones.length === 0 && archivos.length > 0 ? null : lecciones.length === 0 ? (
         <div class="resultado"><h2>El contenido estará disponible pronto</h2><p>{p.fecha_evento ? 'La grabación de la sesión en vivo aparecerá aquí después del evento.' : 'Te avisaremos cuando las lecciones estén listas.'}</p></div>
       ) : (
         <>
@@ -163,6 +166,7 @@ aula.get('/:slug', async (c) => {
           ) : null}
         </>
       )}
+      {archivos.length > 0 && <section class="materiales"><h2>{lecciones.length ? 'Materiales' : 'Tus documentos'}</h2><ListaArchivos archivos={archivos} /></section>}
     </section>
   )
 })
