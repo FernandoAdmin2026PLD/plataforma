@@ -61,6 +61,12 @@ npm run typecheck
 - Cupones en `/admin/cupones` (porcentaje o monto fijo antes de IVA, por producto o todos, vencimiento y usos máximos). Un cupón del 100% inscribe directo con `metodo = 'cortesia'`.
 - Talleres en vivo: con `fecha_evento`, el aula muestra la sesión, la liga (`enlace_transmision`, solo inscritos) y `/aula/:slug/evento.ics`. Un cron diario (`triggers.crons`, 9:00 hora del centro) manda recordatorio por correo a quien tenga sesión en las próximas 36 h (`src/lib/recordatorios.ts`, tabla `recordatorios`); requiere `EMAIL`, `CORREO_REMITENTE` y `SITIO_URL`, si no, no hace nada.
 
+## Biblioteca de documentos
+
+- Archivos en R2 (binding `ARCHIVOS`, `src/lib/archivos.ts`), ligados a un producto (documentos o materiales de un curso). Se suben en `/admin/productos/:id/archivos` (PDF, Word, Excel, PowerPoint, ZIP; hasta 50 MB), con título, orden y publicado; borrar exige confirmar y elimina también el objeto en R2.
+- Descarga en `/descargas/:id` solo para inscritos vigentes o admin (`Cache-Control: private, no-store`); cada descarga queda en `descargas`. El alumno ve sus documentos en el aula y en `/biblioteca`.
+- **El binding no está en `wrangler.jsonc` todavía**: si el bucket no existe, el despliegue falla. Al activar R2, crear el bucket `zippoint-archivos` y agregar `"r2_buckets": [{ "binding": "ARCHIVOS", "bucket_name": "zippoint-archivos" }]`. Sin binding, el panel muestra un aviso.
+
 ## Contraseñas
 
 - "Olvidé mi contraseña" en `/olvide-contrasena` (`src/routes/contrasena.tsx`): con correo configurado manda una liga de 1 hora (máximo 3 por hora por cuenta, mismo mensaje exista o no la cuenta); sin correo, pide contactar a `CONTACTO_SOPORTE` (correo de ZipPoint, nunca uno de Zuberd).

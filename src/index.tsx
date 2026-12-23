@@ -10,6 +10,8 @@ import { novedades, alertasDeRuta, TarjetaAlerta } from './routes/novedades'
 import { aula } from './routes/aula'
 import { expositora } from './routes/expositora'
 import { contrasena } from './routes/contrasena'
+import { descargas } from './routes/descargas'
+import { etiquetaTipo } from './lib/archivos'
 import { enviarRecordatorios } from './lib/recordatorios'
 import { precioVigente, preciosVigentes } from './lib/precios'
 import { fechaCorta as fechaCortaMx } from './routes/novedades'
@@ -112,6 +114,8 @@ app.get('/productos/:slug', async (c) => {
     : null
   const v = await precioVigente(c.env.DB, p)
   if (p.resumen) c.set('meta', { descripcion: p.resumen })
+  const { results: incluye } = await c.env.DB.prepare('SELECT titulo, nombre_archivo FROM archivos WHERE producto_id = ? AND publicado = 1 ORDER BY orden, id')
+    .bind(p.id).all<{ titulo: string; nombre_archivo: string }>()
   const errorCupon = c.req.query('cupon_error')
   return pagina(
     c,
@@ -121,6 +125,7 @@ app.get('/productos/:slug', async (c) => {
       <h1>{p.titulo}</h1>
       <p class="resumen">{p.resumen}</p>
       {p.descripcion && p.descripcion.split(/\n{2,}/).map((t) => <p>{t}</p>)}
+      {incluye.length > 0 && <><h2>{p.tipo === 'documento' ? 'Incluye' : 'Materiales descargables'}</h2><ul>{incluye.map((a) => <li>{a.titulo} <span class="leyenda">({etiquetaTipo(a.nombre_archivo)})</span></li>)}</ul></>}
       {p.fecha_evento && <p><strong>Fecha:</strong> {fechaMx(p.fecha_evento)} (hora del centro de México)</p>}
       {p.expositor && <p><strong>Imparte:</strong> <a href="/expositora">{p.expositor}</a></p>}
       <p class="precio">
@@ -304,6 +309,7 @@ app.get('/mi-cuenta', async (c) => {
         <a class="boton secundario" href="/herramientas/checklist">Mi checklist</a>
         <a class="boton secundario" href="/herramientas/calendario">Mi calendario de avisos</a>
         <a class="boton secundario" href="/herramientas/simulador">Simulador</a>
+        <a class="boton secundario" href="/biblioteca">Mi biblioteca</a>
       </p>
       <p class="leyenda"><a href="/mi-cuenta/contrasena">Cambiar mi contraseña</a></p>
       <h2>Mis cursos y materiales</h2>
@@ -313,6 +319,7 @@ app.get('/mi-cuenta', async (c) => {
 })
 
 app.route('/', contrasena)
+app.route('/', descargas)
 app.route('/', pagos)
 app.route('/admin', admin)
 app.route('/herramientas', herramientas)
@@ -323,7 +330,7 @@ app.route('/expositora', expositora)
 
 app.get('/robots.txt', (c) => {
   const origen = new URL(c.req.url).origin
-  return c.text(`User-agent: *\nDisallow: /admin\nDisallow: /aula\nDisallow: /pagos\nDisallow: /mi-cuenta\nDisallow: /restablecer\n\nSitemap: ${origen}/sitemap.xml\n`)
+  return c.text(`User-agent: *\nDisallow: /admin\nDisallow: /aula\nDisallow: /pagos\nDisallow: /mi-cuenta\nDisallow: /restablecer\nDisallow: /descargas\nDisallow: /biblioteca\n\nSitemap: ${origen}/sitemap.xml\n`)
 })
 
 app.get('/sitemap.xml', async (c) => {

@@ -7,6 +7,7 @@ import { streamConfigurado } from '../lib/stream'
 import { respuestaPdfDC3 } from './aula'
 import { validarPago } from '../lib/validar'
 import { crearRestablecimiento } from '../lib/auth'
+import { TIPOS as TIPOS_ARCHIVO, TAMANO_MAXIMO, extension, etiquetaTipo, tamanoLegible, nombreSeguro, r2Listo, type Archivo } from '../lib/archivos'
 import { hoyMx, normalizarCodigo } from '../lib/precios'
 import { nombreRegimen } from '../lib/facturacion'
 import type { Ruta } from '../lib/types'
@@ -181,7 +182,7 @@ admin.get('/productos', async (c) => {
                     <button class={r.publicado ? 'boton-secundario' : 'boton boton-chico'}>{r.publicado ? 'Ocultar' : 'Publicar'}</button>
                   </form>
                 </td>
-                <td><a href={`/admin/productos/${r.id}`}>Editar</a> · <a href={`/admin/productos/${r.id}/precios`}>Precios</a> · <a href={`/admin/productos/${r.id}/lecciones`}>Lecciones</a></td>
+                <td><a href={`/admin/productos/${r.id}`}>Editar</a> · <a href={`/admin/productos/${r.id}/precios`}>Precios</a> · <a href={`/admin/productos/${r.id}/lecciones`}>Lecciones</a> · <a href={`/admin/productos/${r.id}/archivos`}>Archivos</a></td>
               </tr>
             ))}
           </tbody>
@@ -1087,4 +1088,104 @@ admin.post('/alumnos/:id/restablecer', async (c) => {
     <p class="leyenda">Al usarla se cierran sus sesiones abiertas. Generar una liga no cambia su contraseña actual.</p>
     <p><a href="/admin/alumnos">← Volver a alumnos</a></p>
   </>)
+})
+
+// ---------- Archivos (biblioteca en R2) ----------
+
+admin.get('/productos/:id/archivos', async (c) => {
+  const id = Number(c.req.param('id'))
+  const p = await c.env.DB.prepare('SELECT id, titulo, slug FROM productos WHERE id = ?').bind(id).first<{ id: number; titulo: string; slug: string }>()
+  if (!p) return pagina(c, 'No encontrado', <h1>Producto no encontrado</h1>, 404)
+  const { results } = await c.env.DB.prepare(
+    'SELECT a.*, (SELECT COUNT(*) FROM descargas d WHERE d.archivo_id = a.id) descargas FROM archivos a WHERE producto_id = ? ORDER BY orden, id'
+  ).bind(id).all<Archivo & { descargas: number }>()
+  const error = c.req.query('error')
+  return pagina(c, `Archivos: ${p.titulo}`, <>
+    <h1>Archivos: {p.titulo}</h1>
+    <Menu activo="/admin/productos" />
+    <p>Los archivos publicados los descargan quienes estén inscritos en este producto, desde su aula y desde «Mi biblioteca». Tipos permitidos: PDF, Word, Excel, PowerPoint y ZIP, de hasta {tamanoLegible(TAMANO_MAXIMO)}.</p>
+    {!r2Listo(c.env) && <p class="alerta">Falta conectar el almacenamiento de archivos (R2). Mientras tanto no se pueden subir ni descargar.</p>}
+    {error && <p class="error">{error}</p>}
+    {results.length > 0 && (
+      <div class="tabla-scroll"><table class="tabla">
+        <thead><tr><th>Orden</th><th>Título y descripción</th><th>Archivo</th><th>Descargas</th><th>Estado</th><th></th></tr></thead>
+        <tbody>{results.map((a) => (
+          <tr>
+            <td colspan={6}>
+              <form method="post" action={`/admin/productos/${p.id}/archivos/${a.id}`} class="fila-archivo">
+                <input name="orden" inputmode="numeric" value={String(a.orden)} size={3} aria-label="Orden" />
+                <span class="campos">
+                  <input name="titulo" required maxlength={160} value={a.titulo} aria-label="Título" />
+                  <input name="descripcion" maxlength={300} value={a.descripcion} placeholder="Descripción (opcional)" aria-label="Descripción" />
+                </span>
+                <span class="leyenda"><a href={`/descargas/${a.id}`}>{a.nombre_archivo}</a><br />{etiquetaTipo(a.nombre_archivo)} · {tamanoLegible(a.tamano)}</span>
+                <span>{a.descargas}</span>
+                <label class="casilla"><input type="checkbox" name="publicado" checked={!!a.publicado} /> Publicado</label>
+                <button class="boton boton-chico">Guardar</button>
+              </form>
+              <form method="post" action={`/admin/productos/${p.id}/archivos/${a.id}/quitar`} class="quitar-archivo">
+                <label class="casilla"><input type="checkbox" name="confirmar" required /> Borrar definitivamente este archivo (no se puede deshacer)</label>
+                <button class="boton-secundario">Borrar</button>
+              </form>
+            </td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+    )}
+    <h2>Subir archivo</h2>
+    <form method="post" action={`/admin/productos/${p.id}/archivos`} enctype="multipart/form-data" class="formulario formulario-ancho">
+      <label>Archivo<input type="file" name="archivo" required accept=".pdf,.docx,.xlsx,.pptx,.zip" /></label>
+      <label>Título (lo que ve el alumno)<input name="titulo" maxlength={160} placeholder="Si lo dejas vacío, se usa el nombre del archivo" /></label>
+      <label>Descripción (opcional)<input name="descripcion" maxlength={300} /></label>
+      <label class="casilla"><input type="checkbox" name="publicado" /> Publicar de inmediato</label>
+      <button class="boton" disabled={!r2Listo(c.env)}>Subir</button>
+    </form>
+    <p><a href={`/admin/productos/${p.id}`}>← Volver al producto</a></p>
+  </>)
+})
+
+admin.post('/productos/:id/archivos', async (c) => {
+  const id = Number(c.req.param('id'))
+  const volver = (e?: string) => c.redirect(`/admin/productos/${id}/archivos${e ? `?error=${encodeURIComponent(e)}` : ''}`)
+  if (!r2Listo(c.env)) return volver('Falta conectar el almacenamiento de archivos (R2).')
+  const existe = await c.env.DB.prepare('SELECT 1 FROM productos WHERE id = ?').bind(id).first()
+  if (!existe) return c.notFound()
+  const f = await c.req.parseBody()
+  const archivo = f.archivo
+  if (!(archivo instanceof File) || archivo.size === 0) return volver('Elige un archivo.')
+  const ext = extension(archivo.name)
+  const tipo = TIPOS_ARCHIVO[ext]
+  if (!tipo) return volver('Tipo de archivo no permitido. Usa PDF, Word, Excel, PowerPoint o ZIP.')
+  if (archivo.size > TAMANO_MAXIMO) return volver(`El archivo pesa más de ${tamanoLegible(TAMANO_MAXIMO)}.`)
+  const nombre = nombreSeguro(archivo.name)
+  const titulo = (String(f.titulo ?? '').trim() || nombre.replace(/\.[a-z0-9]+$/i, '')).slice(0, 160)
+  const clave = `productos/${id}/${crypto.randomUUID()}.${ext}`
+  await c.env.ARCHIVOS!.put(clave, archivo.stream(), { httpMetadata: { contentType: tipo.mime }, customMetadata: { nombre } })
+  const orden = (await c.env.DB.prepare('SELECT COALESCE(MAX(orden), 0) + 1 n FROM archivos WHERE producto_id = ?').bind(id).first<{ n: number }>())?.n ?? 1
+  await c.env.DB.prepare('INSERT INTO archivos (producto_id, titulo, descripcion, clave_r2, nombre_archivo, tipo_mime, tamano, orden, publicado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, titulo, String(f.descripcion ?? '').trim().slice(0, 300), clave, nombre, tipo.mime, archivo.size, orden, f.publicado ? 1 : 0).run()
+  return volver()
+})
+
+admin.post('/productos/:id/archivos/:aid', async (c) => {
+  const id = Number(c.req.param('id'))
+  const f = await c.req.parseBody()
+  const titulo = String(f.titulo ?? '').trim().slice(0, 160)
+  if (!titulo) return c.redirect(`/admin/productos/${id}/archivos?error=${encodeURIComponent('El título no puede quedar vacío.')}`)
+  const orden = Number.isInteger(Number(f.orden)) ? Number(f.orden) : 0
+  await c.env.DB.prepare('UPDATE archivos SET titulo = ?, descripcion = ?, orden = ?, publicado = ? WHERE id = ? AND producto_id = ?')
+    .bind(titulo, String(f.descripcion ?? '').trim().slice(0, 300), orden, f.publicado ? 1 : 0, Number(c.req.param('aid')), id).run()
+  return c.redirect(`/admin/productos/${id}/archivos`)
+})
+
+admin.post('/productos/:id/archivos/:aid/quitar', async (c) => {
+  const id = Number(c.req.param('id'))
+  const f = await c.req.parseBody()
+  if (!f.confirmar) return c.redirect(`/admin/productos/${id}/archivos?error=${encodeURIComponent('Marca la casilla para confirmar el borrado.')}`)
+  const a = await c.env.DB.prepare('SELECT id, clave_r2 FROM archivos WHERE id = ? AND producto_id = ?').bind(Number(c.req.param('aid')), id).first<{ id: number; clave_r2: string }>()
+  if (a) {
+    if (c.env.ARCHIVOS) await c.env.ARCHIVOS.delete(a.clave_r2)
+    await c.env.DB.prepare('DELETE FROM archivos WHERE id = ?').bind(a.id).run()
+  }
+  return c.redirect(`/admin/productos/${id}/archivos`)
 })

@@ -15,6 +15,7 @@ export type Env = {
   ASSETS?: { fetch(r: Request | string): Promise<Response> }
   STREAM_CUSTOMER_CODE?: string
   STREAM_KEY_ID?: string
+  ARCHIVOS?: R2Bucket // biblioteca de documentos
   TURNSTILE_SITE_KEY?: string // pública
   TURNSTILE_SECRET?: string // secreto
   MP_ACCESS_TOKEN?: string // secreto
