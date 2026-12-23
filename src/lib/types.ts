@@ -6,6 +6,7 @@ export type Env = {
   TITULAR?: string
   CLABE?: string
   CUENTA?: string
+  CONTACTO_SOPORTE?: string // Correo de ayuda de ZipPoint (cuentas y contraseñas). Nunca uno de Zuberd.
   CONTACTO_PAGOS?: string // Correo o WhatsApp para enviar comprobantes
   EMAIL?: { send(m: unknown): Promise<unknown> } // Binding send_email de Cloudflare Email Service (opcional)
   UMA_DIARIA?: string // Valor diario de la UMA vigente (se actualiza cada 1 de febrero)

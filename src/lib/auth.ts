@@ -34,7 +34,7 @@ export async function verificarPassword(password: string, guardado: string): Pro
   return dif === 0
 }
 
-async function sha256(texto: string) {
+export async function sha256(texto: string) {
   return aHex(await crypto.subtle.digest('SHA-256', enc.encode(texto)))
 }
 
@@ -70,4 +70,30 @@ export async function cerrarSesion(c: Context<{ Bindings: Env; Variables: any }>
   const token = getCookie(c, COOKIE)
   if (token) await c.env.DB.prepare('DELETE FROM sesiones WHERE id = ?').bind(await sha256(token)).run()
   deleteCookie(c, COOKIE, { path: '/' })
+}
+
+// Liga de un solo uso para crear una contraseña nueva. Devuelve el token en claro (solo va en la liga).
+export async function crearRestablecimiento(db: D1Database, usuarioId: number, horas: number, origen: 'alumno' | 'admin') {
+  const token = aHex(crypto.getRandomValues(new Uint8Array(32)))
+  await db.prepare('INSERT INTO restablecimientos (id, usuario_id, expira_en, origen) VALUES (?, ?, ?, ?)')
+    .bind(await sha256(token), usuarioId, new Date(Date.now() + horas * 3_600_000).toISOString(), origen).run()
+  return token
+}
+
+export async function restablecimientoVigente(db: D1Database, token: string) {
+  if (!/^[0-9a-f]{64}$/.test(token)) return null
+  return db.prepare(
+    `SELECT r.id, r.usuario_id, u.email, u.nombre FROM restablecimientos r JOIN usuarios u ON u.id = r.usuario_id
+     WHERE r.id = ? AND r.usado_en IS NULL AND r.expira_en > ?`
+  ).bind(await sha256(token), new Date().toISOString()).first<{ id: string; usuario_id: number; email: string; nombre: string }>()
+}
+
+// Cambia la contraseña y cierra todas las sesiones abiertas y ligas pendientes del usuario.
+export async function cambiarPassword(db: D1Database, usuarioId: number, password: string) {
+  const ahora = new Date().toISOString()
+  await db.batch([
+    db.prepare('UPDATE usuarios SET password_hash = ? WHERE id = ?').bind(await hashPassword(password), usuarioId),
+    db.prepare('UPDATE restablecimientos SET usado_en = ? WHERE usuario_id = ? AND usado_en IS NULL').bind(ahora, usuarioId),
+    db.prepare('DELETE FROM sesiones WHERE usuario_id = ?').bind(usuarioId),
+  ])
 }

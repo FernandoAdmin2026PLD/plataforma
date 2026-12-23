@@ -6,6 +6,7 @@ import { pagina, esAdmin, fechaMx, isoDesdeMx, mxDesdeIso } from '../lib/pagina'
 import { streamConfigurado } from '../lib/stream'
 import { respuestaPdfDC3 } from './aula'
 import { validarPago } from '../lib/validar'
+import { crearRestablecimiento } from '../lib/auth'
 import { hoyMx, normalizarCodigo } from '../lib/precios'
 import { nombreRegimen } from '../lib/facturacion'
 import type { Ruta } from '../lib/types'
@@ -120,10 +121,10 @@ admin.post('/pagos/:id/rechazar', async (c) => {
 
 admin.get('/alumnos', async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT u.nombre, u.email, u.creado_en, u.acepta_promos, r.nombre ruta,
+    `SELECT u.id, u.nombre, u.email, u.creado_en, u.acepta_promos, r.nombre ruta,
             (SELECT COUNT(*) FROM inscripciones i WHERE i.usuario_id = u.id) cursos
      FROM usuarios u LEFT JOIN rutas r ON r.id = u.ruta_id ORDER BY u.creado_en DESC LIMIT 500`
-  ).all<{ nombre: string; email: string; creado_en: string; acepta_promos: number; ruta: string | null; cursos: number }>()
+  ).all<{ id: number; nombre: string; email: string; creado_en: string; acepta_promos: number; ruta: string | null; cursos: number }>()
   return pagina(
     c,
     'Alumnos',
@@ -136,10 +137,11 @@ admin.get('/alumnos', async (c) => {
       </p>
       <div class="tabla-scroll">
         <table class="tabla">
-          <thead><tr><th>Nombre</th><th>Correo</th><th>Ruta</th><th>Cursos</th><th>Promociones</th><th>Registro</th></tr></thead>
+          <thead><tr><th>Nombre</th><th>Correo</th><th>Ruta</th><th>Cursos</th><th>Promociones</th><th>Registro</th><th></th></tr></thead>
           <tbody>
             {results.map((r) => (
-              <tr><td>{r.nombre}</td><td>{r.email}</td><td>{r.ruta ?? '—'}</td><td>{r.cursos}</td><td>{r.acepta_promos ? 'Sí' : 'No'}</td><td>{fechaMx(r.creado_en)}</td></tr>
+              <tr><td>{r.nombre}</td><td>{r.email}</td><td>{r.ruta ?? '—'}</td><td>{r.cursos}</td><td>{r.acepta_promos ? 'Sí' : 'No'}</td><td>{fechaMx(r.creado_en)}</td>
+                <td><form method="post" action={`/admin/alumnos/${r.id}/restablecer`}><button class="boton-secundario" title="Genera una liga de un solo uso para que cree una contraseña nueva">Liga de contraseña</button></form></td></tr>
             ))}
           </tbody>
         </table>
@@ -1068,4 +1070,21 @@ admin.get('/facturacion.csv', async (c) => {
       })),
     `facturacion-${todos ? 'todos-' : ''}${hoyMx()}.csv`
   )
+})
+
+// Liga de contraseña generada por el admin (mientras no hay correo, o si el alumno lo pide por WhatsApp). Vale 72 horas.
+admin.post('/alumnos/:id/restablecer', async (c) => {
+  const u = await c.env.DB.prepare('SELECT id, nombre, email FROM usuarios WHERE id = ?').bind(Number(c.req.param('id'))).first<{ id: number; nombre: string; email: string }>()
+  if (!u) return c.notFound()
+  const token = await crearRestablecimiento(c.env.DB, u.id, 72, 'admin')
+  const enlace = `${c.env.SITIO_URL || new URL(c.req.url).origin}/restablecer/${token}`
+  c.header('Cache-Control', 'no-store')
+  return pagina(c, 'Liga de contraseña', <>
+    <h1>Liga para {u.nombre}</h1>
+    <Menu activo="/admin/alumnos" />
+    <p>Envíale esta liga a <strong>{u.email}</strong> por un medio en el que confirmes que es la persona (por ejemplo, su WhatsApp registrado). Vale 72 horas y funciona una sola vez. No la vuelvas a mostrar: si se pierde, genera otra.</p>
+    <p><input class="liga-copiar" readonly value={enlace} onclick="this.select()" /></p>
+    <p class="leyenda">Al usarla se cierran sus sesiones abiertas. Generar una liga no cambia su contraseña actual.</p>
+    <p><a href="/admin/alumnos">← Volver a alumnos</a></p>
+  </>)
 })

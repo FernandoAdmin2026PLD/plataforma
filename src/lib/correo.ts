@@ -73,3 +73,17 @@ export function avisoRecordatorioSesion(p: { nombre: string; curso: string; fech
     html: `<p>${lineas.map(esc).join('</p><p>')}</p><p><a href="${esc(p.aula)}" style="display:inline-block;background:#1D6FD8;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Ir a mi aula</a></p>`,
   }
 }
+
+export function avisoRestablecer(p: { nombre: string; enlace: string; instituto: string }): Aviso {
+  const lineas = [
+    `Hola, ${p.nombre}:`,
+    `Recibimos una solicitud para crear una contraseña nueva en tu cuenta de ${p.instituto}. La liga vale 1 hora y solo funciona una vez:`,
+    p.enlace,
+    'Si no lo pediste tú, ignora este correo: tu contraseña no cambia.',
+  ]
+  return {
+    asunto: `Crea tu contraseña nueva en ${p.instituto}`,
+    texto: lineas.join('\n\n'),
+    html: `<p>${esc(lineas[0])}</p><p>${esc(lineas[1])}</p><p><a href="${esc(p.enlace)}" style="display:inline-block;background:#1D6FD8;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Crear contraseña nueva</a></p><p style="color:#5B6676">${esc(lineas[3])}</p>`,
+  }
+}

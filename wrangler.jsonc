@@ -31,6 +31,8 @@
     "TITULAR": "Zuberd y Asociados, S.C.",
     "CLABE": "0121 8000 1840 3929 79",
     "CUENTA": "0184 039 297",
+    // Correo de ayuda de ZipPoint para cuentas y contraseñas (no usar uno de Zuberd). Vacío = mensaje genérico.
+    "CONTACTO_SOPORTE": "",
     "CONTACTO_PAGOS": "administracion@zuberdyasociados.com",
     // Remitente de los avisos por correo; requiere el dominio de ZipPoint en Email Service.
     "CORREO_REMITENTE": "",
