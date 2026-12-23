@@ -7,8 +7,10 @@ import { pagos, listarPagosUsuario } from './routes/pagos'
 import { admin } from './routes/admin'
 import { herramientas } from './routes/herramientas'
 import { novedades, alertasDeRuta, TarjetaAlerta } from './routes/novedades'
+import { aula } from './routes/aula'
+import { constancias } from './routes/constancias'
 import { pesosExactos } from './lib/types'
-import { TarjetaProducto, TarjetaRuta, Error, etiquetaFracciones } from './views/componentes'
+import { TarjetaAula, TarjetaProducto, TarjetaRuta, Error, etiquetaFracciones } from './views/componentes'
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>()
 
@@ -104,7 +106,7 @@ app.get('/productos/:slug', async (c) => {
       {p.expositor && <p><strong>Imparte:</strong> {p.expositor}</p>}
       <p class="precio">{pesos(p.precio_cent)}{p.con_constancia ? ' · Incluye constancia' : ''}</p>
       {inscrito ? (
-        <a class="boton" href="/mi-cuenta">Ya tienes acceso</a>
+        <a class="boton" href={`/aula/${p.slug}`}>Entrar al aula</a>
       ) : usuario ? (
         <form method="post" action={`/productos/${p.slug}/inscribir`}>
           <button type="submit" class="boton">{p.precio_cent === 0 ? 'Inscribirme gratis' : 'Inscribirme y pagar por transferencia'}</button>
@@ -258,7 +260,7 @@ app.get('/mi-cuenta', async (c) => {
         <a class="boton secundario" href="/herramientas/simulador">Simulador</a>
       </p>
       <h2>Mis cursos y materiales</h2>
-      {mios.length ? <div class="rejilla">{mios.map((p) => <TarjetaProducto p={p} />)}</div> : <p>Todavía no tienes cursos. <a href={ruta ? `/rutas/${ruta.slug}` : '/catalogo'}>Explora lo que te aplica</a>.</p>}
+      {mios.length ? <div class="rejilla">{mios.map((p) => <TarjetaAula p={p} />)}</div> : <p>Todavía no tienes cursos. <a href={ruta ? `/rutas/${ruta.slug}` : '/catalogo'}>Explora lo que te aplica</a>.</p>}
     </>
   )
 })
@@ -267,6 +269,8 @@ app.route('/', pagos)
 app.route('/admin', admin)
 app.route('/herramientas', herramientas)
 app.route('/novedades', novedades)
+app.route('/aula', aula)
+app.route('/constancias', constancias)
 
 app.notFound((c) => pagina(c, 'No encontrado', <h1>Página no encontrada</h1>, 404))
 

@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import type { Env, Vars } from '../lib/types'
 import { pesos, pesosExactos } from '../lib/types'
 import { pagina, esAdmin, fechaMx, isoDesdeMx, mxDesdeIso } from '../lib/pagina'
+import { streamConfigurado } from '../lib/stream'
 import type { Ruta } from '../lib/types'
 
 export const admin = new Hono<{ Bindings: Env; Variables: Vars }>()
@@ -176,7 +177,7 @@ admin.get('/productos', async (c) => {
                     <button class={r.publicado ? 'boton-secundario' : 'boton boton-chico'}>{r.publicado ? 'Ocultar' : 'Publicar'}</button>
                   </form>
                 </td>
-                <td><a href={`/admin/productos/${r.id}`}>Editar</a></td>
+                <td><a href={`/admin/productos/${r.id}`}>Editar</a> · <a href={`/admin/productos/${r.id}/lecciones`}>Lecciones</a></td>
               </tr>
             ))}
           </tbody>
@@ -199,7 +200,7 @@ admin.post('/productos/:id/publicar', async (c) => {
 
 type ProductoEdit = {
   id?: number; slug?: string; tipo: string; titulo: string; resumen: string; descripcion: string; expositor: string
-  precio_cent: number; gratuito: number; con_constancia: number; fecha_evento: string | null; publicado?: number; rutas: number[]
+  precio_cent: number; gratuito: number; con_constancia: number; fecha_evento: string | null; duracion_horas: number | null; publicado?: number; rutas: number[]
 }
 
 const TIPOS = [['curso', 'Curso'], ['taller', 'Taller en vivo'], ['documento', 'Documento'], ['simulador', 'Simulador'], ['membresia', 'Membresía']]
@@ -218,6 +219,7 @@ const FormProducto = ({ p, rutas, error }: { p: ProductoEdit; rutas: Ruta[]; err
       <label>Precio en pesos, antes de IVA<input name="precio" inputmode="decimal" placeholder="Ej. 980" value={p.precio_cent ? String(p.precio_cent / 100) : ''} /></label>
       <label>Fecha y hora del evento (hora del centro de México)<input type="datetime-local" name="fecha_evento" value={mxDesdeIso(p.fecha_evento)} /></label>
     </div>
+    <label>Duración en horas (aparece en la constancia)<input name="duracion_horas" inputmode="decimal" placeholder="Ej. 3.5" value={p.duracion_horas ? String(p.duracion_horas) : ''} /></label>
     <label class="casilla"><input type="checkbox" name="gratuito" checked={!!p.gratuito} /> Es gratuito</label>
     <label class="casilla"><input type="checkbox" name="con_constancia" checked={!!p.con_constancia} /> Incluye constancia</label>
     <fieldset class="rutas-producto">
@@ -246,6 +248,8 @@ async function leerFormulario(c: any): Promise<{ p: ProductoEdit; error?: string
   const precioTxt = uno('precio').replace(/[$,\s]/g, '')
   const precio = precioTxt ? Number(precioTxt) : 0
   const fechaTxt = uno('fecha_evento')
+  const horasTxt = uno('duracion_horas').replace(',', '.')
+  const horas = horasTxt ? Number(horasTxt) : null
   const p: ProductoEdit = {
     titulo: uno('titulo').slice(0, 160),
     tipo: TIPOS.some(([v]) => v === uno('tipo')) ? uno('tipo') : 'curso',
@@ -256,12 +260,14 @@ async function leerFormulario(c: any): Promise<{ p: ProductoEdit; error?: string
     gratuito: f.gratuito ? 1 : 0,
     con_constancia: f.con_constancia ? 1 : 0,
     fecha_evento: fechaTxt ? isoDesdeMx(fechaTxt) : null,
+    duracion_horas: horas !== null && Number.isFinite(horas) && horas > 0 && horas <= 500 ? Math.round(horas * 10) / 10 : null,
     rutas: rutasRaw.map((x: unknown) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0),
   }
   if (!p.titulo) return { p, error: 'Escribe el título.' }
   if (p.precio_cent < 0 || p.precio_cent > 100000000) return { p: { ...p, precio_cent: 0 }, error: 'Escribe un precio válido en pesos, por ejemplo 980.' }
   if (p.gratuito && p.precio_cent > 0) return { p, error: 'Un producto gratuito no puede tener precio. Quita el precio o desmarca "Es gratuito".' }
   if (fechaTxt && !p.fecha_evento) return { p, error: 'La fecha no es válida.' }
+  if (horasTxt && p.duracion_horas === null) return { p, error: 'Escribe la duración en horas, por ejemplo 3.5.' }
   return { p }
 }
 
@@ -272,7 +278,7 @@ const guardarRutas = (db: D1Database, id: number, rutas: number[]) => [
 
 admin.get('/productos/nuevo', async (c) => {
   const { results: rutas } = await leerRutas(c.env.DB)
-  const p: ProductoEdit = { tipo: 'curso', titulo: '', resumen: '', descripcion: '', expositor: 'Mtra. Adriana Angélica Verde Rocha', precio_cent: 0, gratuito: 0, con_constancia: 0, fecha_evento: null, rutas: rutas.map((r) => r.id) }
+  const p: ProductoEdit = { tipo: 'curso', titulo: '', resumen: '', descripcion: '', expositor: 'Mtra. Adriana Angélica Verde Rocha', precio_cent: 0, gratuito: 0, con_constancia: 0, fecha_evento: null, duracion_horas: null, rutas: rutas.map((r) => r.id) }
   return pagina(c, 'Nuevo producto', <><h1>Nuevo producto</h1><Menu activo="/admin/productos" /><FormProducto p={p} rutas={rutas} /></>)
 })
 
@@ -283,9 +289,9 @@ admin.post('/productos/nuevo', async (c) => {
   let slug = slugDe(p.titulo)
   if (await c.env.DB.prepare('SELECT 1 FROM productos WHERE slug = ?').bind(slug).first()) slug = `${slug}-${Date.now().toString(36)}`
   const res = await c.env.DB.prepare(
-    `INSERT INTO productos (slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, publicado)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
-  ).bind(slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento).run()
+    `INSERT INTO productos (slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, publicado)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+  ).bind(slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas).run()
   const id = Number(res.meta.last_row_id)
   await c.env.DB.batch(guardarRutas(c.env.DB, id, p.rutas))
   return c.redirect('/admin/productos')
@@ -294,7 +300,7 @@ admin.post('/productos/nuevo', async (c) => {
 admin.get('/productos/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const fila = await c.env.DB.prepare(
-    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, publicado FROM productos WHERE id = ?'
+    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, publicado FROM productos WHERE id = ?'
   ).bind(id).first<Omit<ProductoEdit, 'rutas'>>()
   if (!fila) return pagina(c, 'No encontrado', <h1>Producto no encontrado</h1>, 404)
   const { results: rutas } = await leerRutas(c.env.DB)
@@ -315,8 +321,8 @@ admin.post('/productos/:id', async (c) => {
   if (actual.publicado && p.precio_cent === 0 && !p.gratuito) return fallo('Este producto está publicado: no puede quedar con precio $0 si no es gratuito.')
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE productos SET tipo = ?, titulo = ?, resumen = ?, descripcion = ?, expositor = ?, precio_cent = ?, gratuito = ?, con_constancia = ?, fecha_evento = ? WHERE id = ?`
-    ).bind(p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, id),
+      `UPDATE productos SET tipo = ?, titulo = ?, resumen = ?, descripcion = ?, expositor = ?, precio_cent = ?, gratuito = ?, con_constancia = ?, fecha_evento = ?, duracion_horas = ? WHERE id = ?`
+    ).bind(p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, id),
     ...guardarRutas(c.env.DB, id, p.rutas),
   ])
   return c.redirect('/admin/productos')
@@ -536,4 +542,122 @@ admin.post('/alertas/:id', async (c) => {
     ...guardarRutasAlerta(c.env.DB, id, ligadas),
   ])
   return c.redirect('/admin/alertas')
+})
+
+// ---------- Lecciones del aula ----------
+
+type FilaLeccion = { id: number; producto_id: number; orden: number; titulo: string; descripcion: string; stream_uid: string | null; duracion_seg: number | null; publicada: number }
+
+const FormLeccion = ({ l, accion, error }: { l: Partial<FilaLeccion>; accion: string; error?: string }) => (
+  <form method="post" action={accion} class="formulario formulario-ancho">
+    {error && <p class="error">{error}</p>}
+    <div class="dos-columnas">
+      <label>Título<input name="titulo" required maxlength={160} value={l.titulo ?? ''} /></label>
+      <label>Orden<input name="orden" inputmode="numeric" required value={l.orden !== undefined ? String(l.orden) : ''} /></label>
+    </div>
+    <label>Descripción o notas de la lección<textarea name="descripcion" rows={4} maxlength={4000}>{l.descripcion ?? ''}</textarea></label>
+    <div class="dos-columnas">
+      <label>ID del video en Cloudflare Stream<input name="stream_uid" maxlength={32} value={l.stream_uid ?? ''} placeholder="32 caracteres" /></label>
+      <label>Duración en minutos<input name="duracion_min" inputmode="numeric" value={l.duracion_seg ? String(Math.round(l.duracion_seg / 60)) : ''} /></label>
+    </div>
+    <button type="submit" class="boton">Guardar lección</button>
+  </form>
+)
+
+async function leerLeccion(c: any) {
+  const f = await c.req.parseBody()
+  const t = (k: string, max: number) => String(f[k] ?? '').trim().slice(0, max)
+  const uid = t('stream_uid', 32).toLowerCase()
+  const min = t('duracion_min', 5)
+  const l: Partial<FilaLeccion> = {
+    titulo: t('titulo', 160), descripcion: t('descripcion', 4000), orden: Number(t('orden', 5)),
+    stream_uid: uid || null, duracion_seg: min ? Math.round(Number(min) * 60) : null,
+  }
+  let error: string | undefined
+  if (!l.titulo) error = 'Escribe el título.'
+  else if (!Number.isInteger(l.orden)) error = 'El orden debe ser un número entero.'
+  else if (uid && !/^[a-f0-9]{32}$/.test(uid)) error = 'El ID de Stream debe tener 32 caracteres (letras a-f y números).'
+  else if (min && !(Number.isFinite(l.duracion_seg!) && l.duracion_seg! > 0)) error = 'La duración debe ser un número de minutos.'
+  return { l, error }
+}
+
+const pantallaLecciones = async (c: any, productoId: number, error?: string, borrador?: Partial<FilaLeccion>) => {
+  const p = await c.env.DB.prepare('SELECT id, titulo, slug FROM productos WHERE id = ?').bind(productoId).first() as { id: number; titulo: string; slug: string } | null
+  if (!p) return pagina(c, 'No encontrado', <h1>Producto no encontrado</h1>, 404)
+  const { results } = await c.env.DB.prepare('SELECT * FROM lecciones WHERE producto_id = ? ORDER BY orden, id').bind(productoId).all() as { results: FilaLeccion[] }
+  const sigOrden = (results.reduce((m, l) => Math.max(m, l.orden), 0) || 0) + 1
+  return pagina(
+    c,
+    `Lecciones: ${p.titulo}`,
+    <>
+      <h1>Lecciones: {p.titulo}</h1>
+      <Menu activo="/admin/productos" />
+      {!streamConfigurado(c.env) && <p class="error">Cloudflare Stream todavía no está configurado: las lecciones se pueden capturar, pero los videos no se mostrarán hasta configurarlo.</p>}
+      <p class="acciones"><a href={`/aula/${p.slug}`}>Ver el aula como alumno</a><a href="/admin/productos">Volver a productos</a></p>
+      {results.length === 0 ? <p>Este producto todavía no tiene lecciones.</p> : (
+        <div class="tabla-scroll">
+          <table class="tabla">
+            <thead><tr><th>#</th><th>Lección</th><th>Video</th><th>Duración</th><th>Estado</th><th></th></tr></thead>
+            <tbody>
+              {results.map((l) => (
+                <tr>
+                  <td>{l.orden}</td><td>{l.titulo}</td><td>{l.stream_uid ? 'Sí' : <span class="alerta-texto">Sin video</span>}</td>
+                  <td>{l.duracion_seg ? `${Math.round(l.duracion_seg / 60)} min` : '—'}</td>
+                  <td>
+                    <form method="post" action={`/admin/lecciones/${l.id}/publicar`}>
+                      <input type="hidden" name="publicada" value={l.publicada ? '0' : '1'} />
+                      <button class={l.publicada ? 'boton-secundario' : 'boton boton-chico'}>{l.publicada ? 'Ocultar' : 'Mostrar'}</button>
+                    </form>
+                  </td>
+                  <td><a href={`/admin/lecciones/${l.id}`}>Editar</a></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <h2>Agregar lección</h2>
+      <FormLeccion l={borrador ?? { orden: sigOrden }} accion={`/admin/productos/${p.id}/lecciones`} error={error} />
+    </>,
+    error ? 400 : 200
+  )
+}
+
+admin.get('/productos/:id/lecciones', (c) => pantallaLecciones(c, Number(c.req.param('id'))))
+
+admin.post('/productos/:id/lecciones', async (c) => {
+  const id = Number(c.req.param('id'))
+  const { l, error } = await leerLeccion(c)
+  if (error) return pantallaLecciones(c, id, error, l)
+  const existe = await c.env.DB.prepare('SELECT 1 FROM productos WHERE id = ?').bind(id).first()
+  if (!existe) return c.notFound()
+  await c.env.DB.prepare('INSERT INTO lecciones (producto_id, orden, titulo, descripcion, stream_uid, duracion_seg) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(id, l.orden, l.titulo, l.descripcion, l.stream_uid, l.duracion_seg).run()
+  return c.redirect(`/admin/productos/${id}/lecciones`)
+})
+
+admin.get('/lecciones/:id', async (c) => {
+  const l = await c.env.DB.prepare('SELECT * FROM lecciones WHERE id = ?').bind(Number(c.req.param('id'))).first<FilaLeccion>()
+  if (!l) return pagina(c, 'No encontrada', <h1>Lección no encontrada</h1>, 404)
+  return pagina(c, 'Editar lección', <><h1>Editar lección</h1><Menu activo="/admin/productos" /><p><a href={`/admin/productos/${l.producto_id}/lecciones`}>← Volver a las lecciones</a></p><FormLeccion l={l} accion={`/admin/lecciones/${l.id}`} /></>)
+})
+
+admin.post('/lecciones/:id', async (c) => {
+  const id = Number(c.req.param('id'))
+  const actual = await c.env.DB.prepare('SELECT producto_id FROM lecciones WHERE id = ?').bind(id).first<{ producto_id: number }>()
+  if (!actual) return c.notFound()
+  const { l, error } = await leerLeccion(c)
+  if (error) return pagina(c, 'Editar lección', <><h1>Editar lección</h1><Menu activo="/admin/productos" /><FormLeccion l={{ ...l, id }} accion={`/admin/lecciones/${id}`} error={error} /></>, 400)
+  await c.env.DB.prepare('UPDATE lecciones SET orden = ?, titulo = ?, descripcion = ?, stream_uid = ?, duracion_seg = ? WHERE id = ?')
+    .bind(l.orden, l.titulo, l.descripcion, l.stream_uid, l.duracion_seg, id).run()
+  return c.redirect(`/admin/productos/${actual.producto_id}/lecciones`)
+})
+
+admin.post('/lecciones/:id/publicar', async (c) => {
+  const id = Number(c.req.param('id'))
+  const publicada = String((await c.req.parseBody()).publicada) === '1' ? 1 : 0
+  const l = await c.env.DB.prepare('SELECT producto_id FROM lecciones WHERE id = ?').bind(id).first<{ producto_id: number }>()
+  if (!l) return c.notFound()
+  await c.env.DB.prepare('UPDATE lecciones SET publicada = ? WHERE id = ?').bind(publicada, id).run()
+  return c.redirect(`/admin/productos/${l.producto_id}/lecciones`)
 })
