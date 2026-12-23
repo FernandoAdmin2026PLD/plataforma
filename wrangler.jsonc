@@ -5,7 +5,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
-  "assets": { "directory": "./public" },
+  "assets": { "directory": "./public", "binding": "ASSETS" },
   "d1_databases": [
     {
       "binding": "DB",
@@ -29,6 +29,10 @@
     "CUENTA": "0184 039 297",
     "CONTACTO_PAGOS": "administracion@zuberdyasociados.com",
     // Remitente de los avisos por correo; requiere el dominio de ZipPoint en Email Service.
-    "CORREO_REMITENTE": ""
+    "CORREO_REMITENTE": "",
+    // Cloudflare Stream: subdominio customer-XXXX y id de la llave de firma.
+    // La llave privada (jwk en base64) va como secreto: npx wrangler secret put STREAM_JWK
+    "STREAM_CUSTOMER_CODE": "",
+    "STREAM_KEY_ID": ""
   }
 }

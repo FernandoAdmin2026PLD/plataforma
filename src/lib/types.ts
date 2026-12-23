@@ -11,6 +11,10 @@ export type Env = {
   UMA_DIARIA?: string // Valor diario de la UMA vigente (se actualiza cada 1 de febrero)
   UMA_VIGENCIA?: string
   CORREO_REMITENTE?: string // Remitente en el dominio dado de alta en Email Service, p. ej. avisos@dominio
+  ASSETS?: { fetch(r: Request | string): Promise<Response> }
+  STREAM_CUSTOMER_CODE?: string
+  STREAM_KEY_ID?: string
+  STREAM_JWK?: string // Secreto: llave de firma de Stream (campo jwk, en base64)
 }
 
 export type Usuario = {

@@ -22,6 +22,15 @@ export const TarjetaProducto: FC<{ p: Producto }> = ({ p }) => (
   </a>
 )
 
+export const TarjetaAula: FC<{ p: Producto }> = ({ p }) => (
+  <a class="tarjeta" href={`/aula/${p.slug}`}>
+    <span class="etiqueta">{ETIQUETA_TIPO[p.tipo]}</span>
+    <h3>{p.titulo}</h3>
+    <p>{p.resumen}</p>
+    <div class="tarjeta-pie"><strong>Entrar al aula →</strong>{p.con_constancia ? <span class="constancia">Con constancia</span> : null}</div>
+  </a>
+)
+
 export const TarjetaRuta: FC<{ r: Ruta }> = ({ r }) => (
   <a class="tarjeta" href={`/rutas/${r.slug}`}>
     <span class="etiqueta">{etiquetaFracciones(r.fracciones)}</span>

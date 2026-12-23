@@ -45,6 +45,12 @@ npm run typecheck
 - **Cada enero** la UIF publica el calendario oficial de avisos: actualizar `AÑO` e `INHABILES` en `src/lib/calendario.ts` y revisar que coincidan las fechas.
 - **Cada 1 de febrero** cambia la UMA: actualizar `UMA_DIARIA` y `UMA_VIGENCIA` en `wrangler.jsonc` con lo que publique el INEGI en el DOF en enero.
 
+## Aula y constancias
+
+- Aula en `/aula/:slug` (`src/routes/aula.tsx`): solo para inscritos vigentes o admin. Lecciones por producto en `/admin/productos/:id/lecciones` (orden, título, descripción, ID de video de Stream, duración). El alumno marca cada lección como completada.
+- Videos: Cloudflare Stream con URL firmada (`src/lib/stream.ts`, RS256 sin llamar a la API). Requiere `STREAM_CUSTOMER_CODE` y `STREAM_KEY_ID` en `wrangler.jsonc` y el secreto `STREAM_JWK` (campo `jwk` de la llave de firma, en base64). Cada video debe tener `requireSignedURLs = true`. Sin configuración, la lección muestra un aviso en lugar del video.
+- Constancia: al completar todas las lecciones de un producto con `con_constancia = 1`, el alumno confirma su nombre (queda fijo) y se emite un folio `ZP-AAAA-XXXXXXXX`. El PDF se genera al vuelo con pdf-lib (`src/lib/constancia.ts`) y se verifica en `/constancias/:folio`. La duración sale de `productos.duracion_horas`.
+
 ## Productos
 
 - Se editan en `/admin/productos` (textos, precio, fecha del evento en hora del centro de México, constancia y rutas). Un producto con precio $0 solo se publica si está marcado como gratuito (`gratuito = 1`).
