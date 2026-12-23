@@ -7,7 +7,7 @@ export type Pregunta = {
   ayuda?: string
   fraccion: string
   actividad: string // Nombre corto de la actividad vulnerable
-  ruta: 'fedatarios' | 'inmobiliarias' | 'contadores' | 'asociaciones' | 'oficiales'
+  ruta: 'fedatarios' | 'inmobiliarias' | 'contadores' | 'asociaciones' | 'comercio'
   umbral?: string // id de la modalidad en la calculadora (src/lib/umbrales.ts)
 }
 
@@ -40,17 +40,17 @@ export const SECCIONES: Seccion[] = [
   {
     titulo: 'Comercio y otros servicios',
     preguntas: [
-      { id: 'vehiculos', texto: 'Vendo autos, motos, barcos o aviones, nuevos o usados', fraccion: 'VIII', actividad: 'Comercialización de vehículos', ruta: 'oficiales', umbral: 'VIII' },
-      { id: 'joyas', texto: 'Vendo joyas, relojes, metales o piedras preciosas', fraccion: 'VI', actividad: 'Joyería, relojería y metales preciosos', ruta: 'oficiales', umbral: 'VI' },
-      { id: 'arte', texto: 'Vendo o subasto obras de arte', fraccion: 'VII', actividad: 'Obras de arte', ruta: 'oficiales', umbral: 'VII' },
-      { id: 'blindaje', texto: 'Blindo vehículos o inmuebles', fraccion: 'IX', actividad: 'Blindaje', ruta: 'oficiales', umbral: 'IX' },
-      { id: 'prestamos', texto: 'Presto dinero u otorgo créditos sin ser banco ni entidad financiera', ayuda: 'Incluye casas de empeño y préstamos con o sin garantía.', fraccion: 'IV', actividad: 'Préstamos por no entidades financieras', ruta: 'oficiales', umbral: 'IV' },
-      { id: 'tarjetas', texto: 'Emito o vendo tarjetas de crédito o de servicio no bancarias, tarjetas prepagadas, vales o monederos', fraccion: 'II', actividad: 'Tarjetas y vales', ruta: 'oficiales', umbral: 'II-credito' },
-      { id: 'sorteos', texto: 'Organizo juegos con apuesta, concursos o sorteos', fraccion: 'I', actividad: 'Juegos, concursos y sorteos', ruta: 'oficiales', umbral: 'I' },
-      { id: 'cheques', texto: 'Vendo cheques de viajero', fraccion: 'III', actividad: 'Cheques de viajero', ruta: 'oficiales', umbral: 'III' },
-      { id: 'valores', texto: 'Traslado o custodio dinero o valores', fraccion: 'X', actividad: 'Traslado y custodia de valores', ruta: 'oficiales', umbral: 'X' },
-      { id: 'aduanas', texto: 'Soy agente o agencia aduanal', fraccion: 'XIV', actividad: 'Servicios de comercio exterior', ruta: 'oficiales', umbral: 'XIV-vehiculos' },
-      { id: 'cripto', texto: 'Ofrezco compra, venta o intercambio de criptomonedas u otros activos virtuales', fraccion: 'XVI', actividad: 'Activos virtuales', ruta: 'oficiales', umbral: 'XVI' },
+      { id: 'vehiculos', texto: 'Vendo autos, motos, barcos o aviones, nuevos o usados', fraccion: 'VIII', actividad: 'Comercialización de vehículos', ruta: 'comercio', umbral: 'VIII' },
+      { id: 'joyas', texto: 'Vendo joyas, relojes, metales o piedras preciosas', fraccion: 'VI', actividad: 'Joyería, relojería y metales preciosos', ruta: 'comercio', umbral: 'VI' },
+      { id: 'arte', texto: 'Vendo o subasto obras de arte', fraccion: 'VII', actividad: 'Obras de arte', ruta: 'comercio', umbral: 'VII' },
+      { id: 'blindaje', texto: 'Blindo vehículos o inmuebles', fraccion: 'IX', actividad: 'Blindaje', ruta: 'comercio', umbral: 'IX' },
+      { id: 'prestamos', texto: 'Presto dinero u otorgo créditos sin ser banco ni entidad financiera', ayuda: 'Incluye casas de empeño y préstamos con o sin garantía.', fraccion: 'IV', actividad: 'Préstamos por no entidades financieras', ruta: 'comercio', umbral: 'IV' },
+      { id: 'tarjetas', texto: 'Emito o vendo tarjetas de crédito o de servicio no bancarias, tarjetas prepagadas, vales o monederos', fraccion: 'II', actividad: 'Tarjetas y vales', ruta: 'comercio', umbral: 'II-credito' },
+      { id: 'sorteos', texto: 'Organizo juegos con apuesta, concursos o sorteos', fraccion: 'I', actividad: 'Juegos, concursos y sorteos', ruta: 'comercio', umbral: 'I' },
+      { id: 'cheques', texto: 'Vendo cheques de viajero', fraccion: 'III', actividad: 'Cheques de viajero', ruta: 'comercio', umbral: 'III' },
+      { id: 'valores', texto: 'Traslado o custodio dinero o valores', fraccion: 'X', actividad: 'Traslado y custodia de valores', ruta: 'comercio', umbral: 'X' },
+      { id: 'aduanas', texto: 'Soy agente o agencia aduanal', fraccion: 'XIV', actividad: 'Servicios de comercio exterior', ruta: 'comercio', umbral: 'XIV-vehiculos' },
+      { id: 'cripto', texto: 'Ofrezco compra, venta o intercambio de criptomonedas u otros activos virtuales', fraccion: 'XVI', actividad: 'Activos virtuales', ruta: 'comercio', umbral: 'XVI' },
     ],
   },
 ]
@@ -58,7 +58,7 @@ export const SECCIONES: Seccion[] = [
 export const PREGUNTAS = SECCIONES.flatMap((s) => s.preguntas)
 
 // La ruta que más le conviene: la de la primera respuesta en este orden de prioridad.
-const PRIORIDAD: Pregunta['ruta'][] = ['fedatarios', 'inmobiliarias', 'contadores', 'asociaciones', 'oficiales']
+const PRIORIDAD: Pregunta['ruta'][] = ['fedatarios', 'inmobiliarias', 'contadores', 'asociaciones', 'comercio']
 
 export function rutaSugerida(marcadas: Pregunta[]): Pregunta['ruta'] | null {
   for (const r of PRIORIDAD) if (marcadas.some((p) => p.ruta === r)) return r

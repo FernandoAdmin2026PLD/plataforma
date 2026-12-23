@@ -7,7 +7,7 @@ import { pagos, listarPagosUsuario } from './routes/pagos'
 import { admin } from './routes/admin'
 import { herramientas } from './routes/herramientas'
 import { pesosExactos } from './lib/types'
-import { TarjetaProducto, TarjetaRuta, Error } from './views/componentes'
+import { TarjetaProducto, TarjetaRuta, Error, etiquetaFracciones } from './views/componentes'
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>()
 
@@ -72,7 +72,7 @@ app.get('/rutas/:slug', async (c) => {
     <>
       <p class="migas"><a href="/rutas">Rutas</a> › {ruta.nombre}</p>
       <h1>{ruta.nombre}</h1>
-      <p>{ruta.descripcion} Art. 17, fracción {ruta.fracciones} de la LFPIORPI.</p>
+      <p>{ruta.descripcion}{ruta.fracciones !== 'Transversal' && ` Art. 17, ${etiquetaFracciones(ruta.fracciones).replace(/^F/, 'f')} de la LFPIORPI.`}</p>
       {results.length ? <div class="rejilla">{results.map((p) => <TarjetaProducto p={p} />)}</div> : <p>Muy pronto habrá contenido para esta ruta.</p>}
     </>
   )
