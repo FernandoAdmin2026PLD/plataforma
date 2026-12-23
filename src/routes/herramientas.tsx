@@ -4,6 +4,8 @@ import type { Env, Vars } from '../lib/types'
 import { pesosExactos } from '../lib/types'
 import { pagina } from '../lib/pagina'
 import { MODALIDADES, evaluar, enPesos, type Umbral, type Modalidad } from '../lib/umbrales'
+import { SECCIONES, PREGUNTAS, rutaSugerida } from '../lib/me-aplica'
+import type { Ruta } from '../lib/types'
 
 export const herramientas = new Hono<{ Bindings: Env; Variables: Vars }>()
 
@@ -23,6 +25,11 @@ herramientas.get('/', (c) =>
           <span class="etiqueta">Calculadora</span>
           <h3>Umbrales de identificación y aviso</h3>
           <p>Escribe el monto de la operación y te decimos si debes identificar al cliente o presentar aviso.</p>
+        </a>
+        <a class="tarjeta" href="/herramientas/me-aplica">
+          <span class="etiqueta">Cuestionario</span>
+          <h3>¿Me aplica la ley antilavado?</h3>
+          <p>Responde qué haces y te decimos si realizas actividades vulnerables y qué fracción te corresponde.</p>
         </a>
       </div>
     </>
@@ -109,3 +116,108 @@ const Resultado = ({ m, r, monto, valorUma }: { m: Modalidad; r: ReturnType<type
 
 const Veredicto = ({ v, si, no }: { v: boolean | null; si: string; no: string }) =>
   v === null ? <span class="neutro">Ver nota</span> : v ? <span class="si">{si}</span> : <span class="no">{no}</span>
+
+herramientas.get('/me-aplica', async (c) => {
+  const elegidas = c.req.queries('a') ?? []
+  const enviado = c.req.query('enviado') === '1'
+  const marcadas = PREGUNTAS.filter((p) => elegidas.includes(p.id))
+  const usuario = c.get('usuario')
+  const slug = rutaSugerida(marcadas)
+  const ruta = slug
+    ? await c.env.DB.prepare('SELECT id, slug, nombre, descripcion, fracciones FROM rutas WHERE slug = ?').bind(slug).first<Ruta>()
+    : null
+  const yaEsSuRuta = !!(usuario && ruta && usuario.ruta_id === ruta.id)
+  const guardada = c.req.query('guardada') === '1'
+
+  return pagina(
+    c,
+    '¿Me aplica?',
+    <section class="calculadora">
+      <p class="migas"><a href="/herramientas">Herramientas</a> › ¿Me aplica?</p>
+      <h1>¿Me aplica la ley antilavado?</h1>
+      <p class="resumen">Marca todo lo que haces de forma habitual en tu negocio o profesión. En un minuto sabrás si realizas actividades vulnerables (Art. 17 de la LFPIORPI).</p>
+
+      {enviado && (
+        <div class="resultado">
+          {marcadas.length === 0 ? (
+            <>
+              <h2>Con lo que marcaste, no realizas actividades vulnerables</h2>
+              <p>Ninguna de tus respuestas corresponde a las actividades del Art. 17. Si tu caso no aparece en la lista o tienes dudas, revísalo con un especialista.</p>
+            </>
+          ) : (
+            <>
+              <h2>Sí realizas {marcadas.length === 1 ? 'una actividad vulnerable' : `${marcadas.length} actividades vulnerables`}</h2>
+              <table class="tabla tabla-umbrales">
+                <thead><tr><th>Actividad</th><th>Fracción</th><th></th></tr></thead>
+                <tbody>
+                  {marcadas.map((p) => (
+                    <tr>
+                      <td>{p.actividad}</td>
+                      <td>{p.fraccion}</td>
+                      <td>{p.umbral ? <a href={`/herramientas/umbrales?actividad=${p.umbral}`}>Ver umbrales</a> : ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <h3>Qué te toca hacer</h3>
+              <ul>
+                <li>Darte de alta como sujeto obligado en el portal de Prevención de Lavado de Dinero del SAT.</li>
+                <li>Identificar a tus clientes y conocer quién es el beneficiario controlador cuando la operación alcance el umbral de identificación.</li>
+                <li>Integrar y conservar el expediente de cada cliente y la información de sus operaciones.</li>
+                <li>Presentar el aviso a más tardar el día 17 del mes siguiente cuando la operación alcance el umbral de aviso.</li>
+              </ul>
+              {ruta && (
+                <div class="cta">
+                  <p><strong>Tu ruta en {c.env.NOMBRE_INSTITUTO}: {ruta.nombre}.</strong> Ahí encuentras los cursos y materiales para tu actividad.</p>
+                  <div class="acciones">
+                    <a class="boton" href={`/rutas/${ruta.slug}`}>Ver mi ruta</a>
+                    {!usuario && <a class="boton secundario" href={`/registro?ruta=${ruta.slug}&siguiente=/rutas/${ruta.slug}`}>Crear mi cuenta gratis</a>}
+                    {usuario && !yaEsSuRuta && (
+                      <form method="post" action="/herramientas/me-aplica/ruta" class="en-linea">
+                        <input type="hidden" name="ruta" value={ruta.slug} />
+                        <button class="boton secundario" type="submit">Usar esta ruta en mi cuenta</button>
+                      </form>
+                    )}
+                    {usuario && yaEsSuRuta && <span class="si">{guardada ? 'Listo, guardamos esta ruta en tu cuenta.' : 'Ya es la ruta de tu cuenta.'}</span>}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      <form method="get" action="/herramientas/me-aplica" class="formulario formulario-ancho cuestionario">
+        <input type="hidden" name="enviado" value="1" />
+        {SECCIONES.map((s) => (
+          <fieldset>
+            <legend>{s.titulo}</legend>
+            {s.preguntas.map((p) => (
+              <label class="opcion">
+                <input type="checkbox" name="a" value={p.id} checked={elegidas.includes(p.id)} />
+                <span>{p.texto}{p.ayuda && <small>{p.ayuda}</small>}</span>
+              </label>
+            ))}
+          </fieldset>
+        ))}
+        <button type="submit" class="boton">{enviado ? 'Volver a revisar' : 'Ver mi resultado'}</button>
+      </form>
+
+      <p class="leyenda">
+        Varias actividades solo son vulnerables cuando las realizas de manera habitual o profesional. Este cuestionario es orientativo,
+        se basa en el Art. 17 de la LFPIORPI con la reforma de 2025 y no sustituye la revisión de tu caso.
+      </p>
+    </section>
+  )
+})
+
+herramientas.post('/me-aplica/ruta', async (c) => {
+  const usuario = c.get('usuario')
+  if (!usuario) return c.redirect('/entrar?siguiente=/herramientas/me-aplica')
+  const form = await c.req.parseBody()
+  const slug = String(form.ruta ?? '')
+  const ruta = await c.env.DB.prepare('SELECT id, slug FROM rutas WHERE slug = ?').bind(slug).first<{ id: number; slug: string }>()
+  if (!ruta) return c.redirect('/herramientas/me-aplica')
+  await c.env.DB.prepare('UPDATE usuarios SET ruta_id = ? WHERE id = ?').bind(ruta.id, usuario.id).run()
+  return c.redirect(`/rutas/${ruta.slug}`)
+})

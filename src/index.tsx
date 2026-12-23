@@ -43,6 +43,10 @@ app.get('/', async (c) => {
         <strong>Calculadora de umbrales gratuita</strong>
         <span>¿Tu operación requiere identificar al cliente o dar aviso? Revísalo en segundos →</span>
       </a>
+      <a class="aviso-herramienta" href="/herramientas/me-aplica">
+        <strong>¿Me aplica la ley antilavado?</strong>
+        <span>Responde qué haces y te decimos si realizas actividades vulnerables →</span>
+      </a>
       <h2>¿Cuál es tu actividad?</h2>
       <div class="rejilla">{rutas.map((r) => <TarjetaRuta r={r} />)}</div>
     </>
@@ -140,7 +144,7 @@ const FormRegistro = ({ rutas, error, valores, siguiente }: { rutas: Ruta[]; err
 app.get('/registro', async (c) => {
   if (c.get('usuario')) return c.redirect('/mi-cuenta')
   const { results } = await rutasActivas(c.env.DB)
-  return pagina(c, 'Crear cuenta', <FormRegistro rutas={results} siguiente={siguienteSeguro(c.req.query('siguiente'))} />)
+  return pagina(c, 'Crear cuenta', <FormRegistro rutas={results} valores={{ ruta: c.req.query('ruta') ?? '' }} siguiente={siguienteSeguro(c.req.query('siguiente'))} />)
 })
 
 app.post('/registro', async (c) => {
