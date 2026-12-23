@@ -34,6 +34,7 @@ npm run typecheck
 
 - Acceso al panel (`/admin`): usuarios con `rol = 'admin'` o cuyo correo esté en `ADMIN_EMAILS` (variable en `wrangler.jsonc`).
 - Datos bancarios para SPEI en las variables `BANCO`, `TITULAR`, `CLABE`, `CUENTA`, `CONTACTO_PAGOS`. En local se ponen en `.dev.vars` (no se sube a git).
+- Avisos por correo (`src/lib/correo.ts`): cuando un alumno reporta su pago se avisa a `ADMIN_EMAILS` con enlace al panel. Necesita el binding `send_email` llamado `EMAIL` y `CORREO_REMITENTE` en un dominio dado de alta en Email Service; sin eso se omite sin error. En el plan gratuito solo se puede enviar a destinatarios verificados en la cuenta.
 - Flujo: el alumno se inscribe → se crea un pago `pendiente` con IVA → avisa referencia y fecha → el admin valida (crea la inscripción) o rechaza con motivo.
 
 ## Reglas del negocio

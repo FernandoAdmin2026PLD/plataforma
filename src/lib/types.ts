@@ -7,6 +7,8 @@ export type Env = {
   CLABE?: string
   CUENTA?: string
   CONTACTO_PAGOS?: string // Correo o WhatsApp para enviar comprobantes
+  EMAIL?: { send(m: unknown): Promise<unknown> } // Binding send_email de Cloudflare Email Service (opcional)
+  CORREO_REMITENTE?: string // Remitente en el dominio dado de alta en Email Service, p. ej. avisos@dominio
 }
 
 export type Usuario = {
