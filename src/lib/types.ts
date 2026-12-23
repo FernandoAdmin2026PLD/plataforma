@@ -8,6 +8,8 @@ export type Env = {
   CUENTA?: string
   CONTACTO_PAGOS?: string // Correo o WhatsApp para enviar comprobantes
   EMAIL?: { send(m: unknown): Promise<unknown> } // Binding send_email de Cloudflare Email Service (opcional)
+  UMA_DIARIA?: string // Valor diario de la UMA vigente (se actualiza cada 1 de febrero)
+  UMA_VIGENCIA?: string
   CORREO_REMITENTE?: string // Remitente en el dominio dado de alta en Email Service, p. ej. avisos@dominio
 }
 

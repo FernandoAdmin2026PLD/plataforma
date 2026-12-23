@@ -21,6 +21,7 @@ export const Layout: FC<Props> = ({ titulo, usuario, admin, nombreInstituto, chi
           <nav>
             <a href="/rutas">Rutas</a>
             <a href="/catalogo">Catálogo</a>
+            <a href="/herramientas">Herramientas</a>
             {usuario ? (
               <>
                 {admin && <a href="/admin">Panel</a>}

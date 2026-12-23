@@ -70,3 +70,12 @@ h2{font-size:24px;margin:44px 0 16px;color:var(--marino)}
 .boton-secundario{background:#fff;border:1px solid var(--borde);color:var(--marino);border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit;font-size:13px}
 .boton-secundario:hover{border-color:#B91C1C;color:#B91C1C}
 .leyenda{color:var(--suave);font-size:14px}
+.formulario-ancho{max-width:720px}
+.resultado{border:1px solid var(--borde);border-radius:16px;padding:22px 24px;margin:24px 0;background:#fff}
+.resultado h2{margin-top:0;font-size:20px}
+.tabla-umbrales th[scope],.tabla-umbrales tbody th{color:var(--marino);text-align:left;font-weight:600;white-space:normal;border-bottom:1px solid var(--borde)}
+.si{color:#B45309;font-weight:700}.no{color:#15803D;font-weight:600}.neutro{color:var(--suave)}
+.cta{background:var(--azul-claro);border-radius:16px;padding:20px 24px;margin-top:24px}
+.aviso-herramienta{display:flex;flex-direction:column;gap:2px;border:1px solid var(--borde);border-left:5px solid var(--naranja);border-radius:12px;padding:14px 18px;text-decoration:none;color:var(--texto);margin:8px 0 0}
+.aviso-herramienta strong{color:var(--marino);font-family:"Space Grotesk",sans-serif}
+.aviso-herramienta span{color:var(--suave);font-size:15px}

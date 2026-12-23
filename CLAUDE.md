@@ -37,6 +37,11 @@ npm run typecheck
 - Avisos por correo (`src/lib/correo.ts`): cuando un alumno reporta su pago se avisa a `ADMIN_EMAILS` con enlace al panel. Necesita el binding `send_email` llamado `EMAIL` y `CORREO_REMITENTE` en un dominio dado de alta en Email Service; sin eso se omite sin error. En el plan gratuito solo se puede enviar a destinatarios verificados en la cuenta.
 - Flujo: el alumno se inscribe → se crea un pago `pendiente` con IVA → avisa referencia y fecha → el admin valida (crea la inscripción) o rechaza con motivo.
 
+## Herramientas
+
+- Calculadora de umbrales en `/herramientas/umbrales`; los umbrales por fracción están en `src/lib/umbrales.ts` (fuente: folleto general del SAT, con la reforma de 2025).
+- **Cada 1 de febrero** cambia la UMA: actualizar `UMA_DIARIA` y `UMA_VIGENCIA` en `wrangler.jsonc` con lo que publique el INEGI en el DOF en enero.
+
 ## Reglas del negocio
 
 - Zuberd y Asociados, S.C. recibe los pagos y factura: aparece solo en la página de pago (titular de la cuenta y facturación). En el resto del sitio no se menciona.
