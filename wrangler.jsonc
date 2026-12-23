@@ -36,7 +36,7 @@
     "STREAM_KEY_ID": "",
     // DC-3: datos del agente capacitador externo (registro personal ante la STPS) y del instructor.
     // Formato usual: "APELLIDOS NOMBRE - RFC-registro". Sin estos datos no se pueden emitir DC-3.
-    "STPS_AGENTE": "",
-    "STPS_INSTRUCTOR": ""
+    "STPS_AGENTE": "VERDE ROCHA ADRIANA ANGELICA - VERA-780613-TG4-0005",
+    "STPS_INSTRUCTOR": "Adriana Angélica Verde Rocha"
   }
 }

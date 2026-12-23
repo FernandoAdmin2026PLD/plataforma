@@ -128,3 +128,4 @@ h2{font-size:24px;margin:44px 0 16px;color:var(--marino)}
 .navegacion-leccion{margin-top:20px}
 .pie-filas{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.pie-filas a{color:inherit}
 .dc3-oferta{margin-top:14px;padding-top:12px;border-top:1px solid var(--borde)}
+.imagen-novedad{max-width:100%;height:auto;border:1px solid var(--borde);border-radius:12px}
