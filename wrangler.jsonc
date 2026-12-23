@@ -4,6 +4,7 @@
   "main": "src/index.tsx",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
   "assets": { "directory": "./public" },
   "d1_databases": [
     {
@@ -15,6 +16,6 @@
     }
   ],
   "vars": {
-    "NOMBRE_INSTITUTO": "Instituto de Capacitación PLD"
+    "NOMBRE_INSTITUTO": "ZipPoint"
   }
 }

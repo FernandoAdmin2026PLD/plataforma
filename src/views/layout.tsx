@@ -9,12 +9,15 @@ export const Layout: FC<Props> = ({ titulo, usuario, nombreInstituto, children }
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>{`${titulo} · ${nombreInstituto}`}</title>
+      <link rel="icon" href="/favicon.png" type="image/png" />
+      <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
+      <meta name="theme-color" content="#0B2545" />
       <link rel="stylesheet" href="/estilos.css" />
     </head>
     <body>
       <header class="barra">
         <div class="contenedor barra-int">
-          <a href="/" class="marca">{nombreInstituto}</a>
+          <a href="/" class="marca"><img src="/img/logo-horizontal.png" alt={nombreInstituto} width="190" height="44" /></a>
           <nav>
             <a href="/rutas">Rutas</a>
             <a href="/catalogo">Catálogo</a>
@@ -36,7 +39,7 @@ export const Layout: FC<Props> = ({ titulo, usuario, nombreInstituto, children }
       </header>
       <main class="contenedor">{children}</main>
       <footer class="pie">
-        <div class="contenedor">© {new Date().getFullYear()} {nombreInstituto}</div>
+        <div class="contenedor">© {new Date().getFullYear()} {nombreInstituto} · Instituto de Capacitación y Formación</div>
       </footer>
     </body>
   </html>
