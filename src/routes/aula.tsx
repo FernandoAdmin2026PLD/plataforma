@@ -4,10 +4,11 @@ import type { Env, Vars, Producto } from '../lib/types'
 import { pagina, esAdmin, fechaMx, type Ctx } from '../lib/pagina'
 import { urlVideoFirmada } from '../lib/stream'
 import { pdfConstancia, nuevoFolio } from '../lib/constancia'
+import { mezclar, opcionesDe, type Pregunta } from './simulador'
 
 export const aula = new Hono<{ Bindings: Env; Variables: Vars }>()
 
-type ProductoAula = Producto & { duracion_horas: number | null }
+type ProductoAula = Producto & { duracion_horas: number | null; examen_preguntas: number; examen_minimo: number }
 type Leccion = { id: number; orden: number; titulo: string; descripcion: string; stream_uid: string | null; duracion_seg: number | null }
 type Constancia = { folio: string; nombre: string; emitida_en: string }
 
@@ -17,7 +18,7 @@ async function cargar(c: Ctx, slug: string) {
   const usuario = c.get('usuario')
   if (!usuario) return { redirigir: `/entrar?siguiente=${encodeURIComponent(c.req.path)}` }
   const p = await c.env.DB.prepare(
-    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, con_constancia, fecha_evento, duracion_horas FROM productos WHERE slug = ?'
+    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo FROM productos WHERE slug = ?'
   ).bind(slug).first<ProductoAula>()
   if (!p) return { error: 404 as const }
   const admin = esAdmin(c)
@@ -36,7 +37,14 @@ async function cargar(c: Ctx, slug: string) {
   const hechas = lecciones.filter((l) => completadas.has(l.id)).length
   const constancia = await c.env.DB.prepare('SELECT folio, nombre, emitida_en FROM constancias WHERE usuario_id = ? AND producto_id = ?')
     .bind(usuario.id, p.id).first<Constancia>()
-  return { usuario, p, lecciones, completadas, hechas, terminado: lecciones.length > 0 && hechas === lecciones.length, constancia }
+  const banco = (await c.env.DB.prepare('SELECT COUNT(*) n FROM preguntas WHERE producto_id = ? AND publicada = 1').bind(p.id).first<{ n: number }>())?.n ?? 0
+  const ultimo = await c.env.DB.prepare(
+    'SELECT aciertos, total, aprobado, terminado_en FROM examenes_curso WHERE usuario_id = ? AND producto_id = ? AND terminado_en IS NOT NULL ORDER BY aprobado DESC, terminado_en DESC LIMIT 1'
+  ).bind(usuario.id, p.id).first<{ aciertos: number; total: number; aprobado: number; terminado_en: string }>()
+  return {
+    usuario, p, lecciones, completadas, hechas, terminado: lecciones.length > 0 && hechas === lecciones.length, constancia,
+    banco, aprobado: !!ultimo?.aprobado, ultimo,
+  }
 }
 
 const Progreso = ({ hechas, total }: { hechas: number; total: number }) => {
@@ -86,13 +94,21 @@ aula.get('/:slug', async (c) => {
                     <a class="boton secundario" href={`/constancias/${constancia.folio}`}>Ver verificación</a>
                   </div>
                 </>
-              ) : terminado ? (
+              ) : !terminado ? (
+                <p>Al completar todas las lecciones podrás presentar el examen. Si lo apruebas con {p.examen_minimo}% o más, obtienes tu constancia.</p>
+              ) : d.aprobado ? (
                 <>
-                  <p><strong>¡Terminaste el curso!</strong> Ya puedes obtener tu constancia.</p>
+                  <p><strong>¡Aprobaste el examen con {d.ultimo!.aciertos} de {d.ultimo!.total}!</strong> Ya puedes obtener tu constancia.</p>
                   <a class="boton" href={`/aula/${p.slug}/constancia`}>Obtener mi constancia</a>
                 </>
+              ) : d.banco === 0 ? (
+                <p><strong>Terminaste las lecciones.</strong> El examen del curso estará disponible pronto; te avisaremos.</p>
               ) : (
-                <p>Al completar todas las lecciones podrás descargar tu constancia.</p>
+                <>
+                  <p><strong>Terminaste las lecciones.</strong> Presenta el examen: {Math.min(p.examen_preguntas, d.banco)} preguntas, necesitas {p.examen_minimo}% para aprobar.
+                    {d.ultimo ? ` Tu último intento: ${d.ultimo.aciertos} de ${d.ultimo.total}.` : ''}</p>
+                  <a class="boton" href={`/aula/${p.slug}/examen`}>{d.ultimo ? 'Presentar de nuevo' : 'Presentar el examen'}</a>
+                </>
               )}
             </div>
           ) : null}
@@ -154,9 +170,9 @@ aula.get('/:slug/constancia', async (c) => {
   const d = await cargar(c, c.req.param('slug'))
   if ('redirigir' in d) return c.redirect(d.redirigir!)
   if ('error' in d) return c.notFound()
-  const { p, usuario, terminado, constancia } = d
+  const { p, usuario, terminado, constancia, aprobado } = d
   if (constancia) return c.redirect(`/aula/${p.slug}`)
-  if (!p.con_constancia || !terminado) return c.redirect(`/aula/${p.slug}`)
+  if (!p.con_constancia || !terminado || !aprobado) return c.redirect(`/aula/${p.slug}`)
   return pagina(
     c,
     'Obtener constancia',
@@ -177,8 +193,8 @@ aula.post('/:slug/constancia', async (c) => {
   const d = await cargar(c, c.req.param('slug'))
   if ('redirigir' in d) return c.redirect(d.redirigir!)
   if ('error' in d) return c.notFound()
-  const { p, usuario, terminado, constancia } = d
-  if (constancia || !p.con_constancia || !terminado) return c.redirect(`/aula/${p.slug}`)
+  const { p, usuario, terminado, constancia, aprobado } = d
+  if (constancia || !p.con_constancia || !terminado || !aprobado) return c.redirect(`/aula/${p.slug}`)
   const f = await c.req.parseBody()
   const nombre = String(f.nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 90)
   if (nombre.length < 5 || !f.confirmo) return c.redirect(`/aula/${p.slug}/constancia`)
@@ -211,4 +227,76 @@ aula.get('/:slug/constancia.pdf', async (c) => {
     'Cache-Control': 'private, no-store',
     },
   })
+})
+
+// ---------- Examen del curso ----------
+
+aula.get('/:slug/examen', async (c) => {
+  const d = await cargar(c, c.req.param('slug'))
+  if ('redirigir' in d) return c.redirect(d.redirigir!)
+  if ('error' in d) return c.notFound()
+  const { p, usuario, terminado, aprobado, banco } = d
+  if (!p.con_constancia || !terminado || aprobado || banco === 0) return c.redirect(`/aula/${p.slug}`)
+  const n = Math.min(p.examen_preguntas, banco)
+  const { results } = await c.env.DB.prepare(
+    'SELECT id, tema, enunciado, opciones, correcta, explicacion, fuente FROM preguntas WHERE producto_id = ? AND publicada = 1 ORDER BY RANDOM() LIMIT ?'
+  ).bind(p.id, n).all<Pregunta>()
+  const res = await c.env.DB.prepare('INSERT INTO examenes_curso (usuario_id, producto_id, preguntas, total, minimo) VALUES (?, ?, ?, ?, ?)')
+    .bind(usuario.id, p.id, JSON.stringify(results.map((q) => q.id)), results.length, p.examen_minimo).run()
+  const intento = Number(res.meta.last_row_id)
+  return pagina(
+    c,
+    `Examen · ${p.titulo}`,
+    <section class="calculadora">
+      <p class="migas"><a href={`/aula/${p.slug}`}>{p.titulo}</a> › Examen</p>
+      <h1>Examen del curso</h1>
+      <p class="resumen">{results.length} preguntas. Necesitas {p.examen_minimo}% para aprobar y obtener tu constancia.</p>
+      <form method="post" action={`/aula/${p.slug}/examen/${intento}`} class="formulario formulario-ancho cuestionario examen">
+        {results.map((q, i) => (
+          <fieldset>
+            <legend>Pregunta {i + 1}</legend>
+            <p class="enunciado">{q.enunciado}</p>
+            {mezclar(opcionesDe(q).map((o, j) => ({ o, j }))).map(({ o, j }) => (
+              <label class="opcion"><input type="radio" name={`r_${q.id}`} value={String(j)} required /><span>{o}</span></label>
+            ))}
+          </fieldset>
+        ))}
+        <button type="submit" class="boton">Enviar mis respuestas</button>
+      </form>
+    </section>
+  )
+})
+
+aula.post('/:slug/examen/:intento', async (c) => {
+  const d = await cargar(c, c.req.param('slug'))
+  if ('redirigir' in d) return c.redirect(d.redirigir!)
+  if ('error' in d) return c.notFound()
+  const { p, usuario } = d
+  const intento = await c.env.DB.prepare(
+    'SELECT id, preguntas, total, minimo FROM examenes_curso WHERE id = ? AND usuario_id = ? AND producto_id = ? AND terminado_en IS NULL'
+  ).bind(Number(c.req.param('intento')), usuario.id, p.id).first<{ id: number; preguntas: string; total: number; minimo: number }>()
+  if (!intento) return c.redirect(`/aula/${p.slug}`)
+  const ids: number[] = JSON.parse(intento.preguntas)
+  const { results } = ids.length
+    ? await c.env.DB.prepare(`SELECT id, correcta FROM preguntas WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ id: number; correcta: number }>()
+    : { results: [] as { id: number; correcta: number }[] }
+  const f = await c.req.parseBody()
+  const aciertos = results.filter((q) => f[`r_${q.id}`] !== undefined && Number(f[`r_${q.id}`]) === q.correcta).length
+  const total = intento.total
+  const pct = total ? Math.round((aciertos / total) * 100) : 0
+  const aprobado = total > 0 && pct >= intento.minimo ? 1 : 0
+  await c.env.DB.prepare('UPDATE examenes_curso SET terminado_en = ?, aciertos = ?, aprobado = ? WHERE id = ?')
+    .bind(new Date().toISOString(), aciertos, aprobado, intento.id).run()
+  return pagina(
+    c,
+    'Resultado del examen',
+    <section class="calculadora">
+      <p class="migas"><a href={`/aula/${p.slug}`}>{p.titulo}</a> › Resultado</p>
+      <h1>{aprobado ? '¡Aprobaste!' : 'No aprobaste esta vez'}</h1>
+      <p class="resumen">Obtuviste {aciertos} de {total} ({pct}%). Se requiere {intento.minimo}%.</p>
+      {aprobado
+        ? <a class="boton" href={`/aula/${p.slug}/constancia`}>Obtener mi constancia</a>
+        : <div class="acciones"><a class="boton" href={`/aula/${p.slug}/examen`}>Presentar de nuevo</a><a class="boton secundario" href={`/aula/${p.slug}`}>Repasar las lecciones</a></div>}
+    </section>
+  )
 })

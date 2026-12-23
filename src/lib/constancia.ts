@@ -1,5 +1,6 @@
 // Constancia en PDF (carta horizontal) generada al vuelo con pdf-lib.
-import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import qrcode from 'qrcode-generator'
 
 const MARINO = rgb(11 / 255, 37 / 255, 69 / 255)
 const AZUL = rgb(29 / 255, 111 / 255, 216 / 255)
@@ -63,7 +64,7 @@ export async function pdfConstancia(d: DatosConstancia): Promise<Uint8Array> {
   centrado('Se otorga a', y - 90, normal, 13, GRIS)
   centrado(d.nombre, y - 128, negrita, 28, AZUL)
   pagina.drawLine({ start: { x: 150, y: y - 140 }, end: { x: W - 150, y: y - 140 }, thickness: 0.6, color: GRIS })
-  centrado('por haber concluido el curso', y - 166, normal, 13, GRIS)
+  centrado('por haber acreditado el curso', y - 166, normal, 13, GRIS)
   centrado(d.curso, y - 196, negrita, 19, MARINO)
   const detalle = [d.expositor && `Impartido por ${d.expositor}`, d.horas ? `Duración: ${d.horas} ${d.horas === 1 ? 'hora' : 'horas'}` : '']
     .filter(Boolean).join('   ·   ')
@@ -75,6 +76,11 @@ export async function pdfConstancia(d: DatosConstancia): Promise<Uint8Array> {
   pagina.drawLine({ start: { x: W / 2 - 130, y: yFirma }, end: { x: W / 2 + 130, y: yFirma }, thickness: 0.8, color: MARINO })
   if (d.expositor) centrado(d.expositor, yFirma - 16, negrita, 11, MARINO)
   centrado('Expositora', yFirma - 30, normal, 10, GRIS)
+
+  // Código QR que abre la verificación
+  dibujarQR(pagina, `https://${d.urlVerificacion}`, W - 34 - 16 - 78, 52, 78)
+  const etiqueta = 'Escanea para verificar'
+  pagina.drawText(etiqueta, { x: W - 50 - 78 + (78 - normal.widthOfTextAtSize(etiqueta, 7)) / 2, y: 136, size: 7, font: normal, color: GRIS })
 
   // Folio y verificación
   const pie = limpio(normal, `Folio ${d.folio}  ·  Verifica esta constancia en ${d.urlVerificacion}`)
@@ -88,4 +94,15 @@ export const nuevoFolio = (fecha = new Date()) => {
   const alfabeto = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   const b = crypto.getRandomValues(new Uint8Array(8))
   return `ZP-${fecha.getUTCFullYear()}-${[...b].map((x) => alfabeto[x % alfabeto.length]).join('')}`
+}
+
+function dibujarQR(pagina: PDFPage, texto: string, x: number, y: number, lado: number) {
+  const qr = qrcode(0, 'M')
+  qr.addData(texto)
+  qr.make()
+  const n = qr.getModuleCount()
+  const m = lado / n
+  for (let f = 0; f < n; f++)
+    for (let k = 0; k < n; k++)
+      if (qr.isDark(f, k)) pagina.drawRectangle({ x: x + k * m, y: y + (n - 1 - f) * m, width: m, height: m, color: MARINO })
 }

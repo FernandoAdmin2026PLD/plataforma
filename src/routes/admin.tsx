@@ -20,7 +20,7 @@ export const Menu = ({ activo }: { activo: string }) => (
       ['/admin', 'Pagos'],
       ['/admin/alumnos', 'Alumnos'],
       ['/admin/productos', 'Productos'],
-      ['/admin/preguntas', 'Simulador'],
+      ['/admin/preguntas', 'Preguntas'],
       ['/admin/alertas', 'Alertas'],
     ].map(([href, txt]) => (
       <a href={href} class={activo === href ? 'activo' : ''}>{txt}</a>
@@ -200,7 +200,7 @@ admin.post('/productos/:id/publicar', async (c) => {
 
 type ProductoEdit = {
   id?: number; slug?: string; tipo: string; titulo: string; resumen: string; descripcion: string; expositor: string
-  precio_cent: number; gratuito: number; con_constancia: number; fecha_evento: string | null; duracion_horas: number | null; publicado?: number; rutas: number[]
+  precio_cent: number; gratuito: number; con_constancia: number; fecha_evento: string | null; duracion_horas: number | null; examen_preguntas: number; examen_minimo: number; publicado?: number; rutas: number[]
 }
 
 const TIPOS = [['curso', 'Curso'], ['taller', 'Taller en vivo'], ['documento', 'Documento'], ['simulador', 'Simulador'], ['membresia', 'Membresía']]
@@ -221,7 +221,11 @@ const FormProducto = ({ p, rutas, error }: { p: ProductoEdit; rutas: Ruta[]; err
     </div>
     <label>Duración en horas (aparece en la constancia)<input name="duracion_horas" inputmode="decimal" placeholder="Ej. 3.5" value={p.duracion_horas ? String(p.duracion_horas) : ''} /></label>
     <label class="casilla"><input type="checkbox" name="gratuito" checked={!!p.gratuito} /> Es gratuito</label>
-    <label class="casilla"><input type="checkbox" name="con_constancia" checked={!!p.con_constancia} /> Incluye constancia</label>
+    <label class="casilla"><input type="checkbox" name="con_constancia" checked={!!p.con_constancia} /> Incluye constancia (requiere aprobar el examen del curso)</label>
+    <div class="dos-columnas">
+      <label>Preguntas del examen<input name="examen_preguntas" inputmode="numeric" value={String(p.examen_preguntas)} /></label>
+      <label>Calificación mínima para aprobar (%)<input name="examen_minimo" inputmode="numeric" value={String(p.examen_minimo)} /></label>
+    </div>
     <fieldset class="rutas-producto">
       <legend>Rutas donde aparece</legend>
       {rutas.map((r) => (
@@ -250,6 +254,8 @@ async function leerFormulario(c: any): Promise<{ p: ProductoEdit; error?: string
   const fechaTxt = uno('fecha_evento')
   const horasTxt = uno('duracion_horas').replace(',', '.')
   const horas = horasTxt ? Number(horasTxt) : null
+  const nPreg = Number(uno('examen_preguntas') || 10)
+  const minimo = Number(uno('examen_minimo') || 80)
   const p: ProductoEdit = {
     titulo: uno('titulo').slice(0, 160),
     tipo: TIPOS.some(([v]) => v === uno('tipo')) ? uno('tipo') : 'curso',
@@ -261,9 +267,13 @@ async function leerFormulario(c: any): Promise<{ p: ProductoEdit; error?: string
     con_constancia: f.con_constancia ? 1 : 0,
     fecha_evento: fechaTxt ? isoDesdeMx(fechaTxt) : null,
     duracion_horas: horas !== null && Number.isFinite(horas) && horas > 0 && horas <= 500 ? Math.round(horas * 10) / 10 : null,
+    examen_preguntas: Number.isInteger(nPreg) && nPreg >= 1 && nPreg <= 100 ? nPreg : -1,
+    examen_minimo: Number.isInteger(minimo) && minimo >= 1 && minimo <= 100 ? minimo : -1,
     rutas: rutasRaw.map((x: unknown) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0),
   }
   if (!p.titulo) return { p, error: 'Escribe el título.' }
+  if (p.examen_preguntas < 0) return { p: { ...p, examen_preguntas: 10 }, error: 'Las preguntas del examen deben ser un número entre 1 y 100.' }
+  if (p.examen_minimo < 0) return { p: { ...p, examen_minimo: 80 }, error: 'La calificación mínima debe ser un número entre 1 y 100.' }
   if (p.precio_cent < 0 || p.precio_cent > 100000000) return { p: { ...p, precio_cent: 0 }, error: 'Escribe un precio válido en pesos, por ejemplo 980.' }
   if (p.gratuito && p.precio_cent > 0) return { p, error: 'Un producto gratuito no puede tener precio. Quita el precio o desmarca "Es gratuito".' }
   if (fechaTxt && !p.fecha_evento) return { p, error: 'La fecha no es válida.' }
@@ -278,7 +288,7 @@ const guardarRutas = (db: D1Database, id: number, rutas: number[]) => [
 
 admin.get('/productos/nuevo', async (c) => {
   const { results: rutas } = await leerRutas(c.env.DB)
-  const p: ProductoEdit = { tipo: 'curso', titulo: '', resumen: '', descripcion: '', expositor: 'Mtra. Adriana Angélica Verde Rocha', precio_cent: 0, gratuito: 0, con_constancia: 0, fecha_evento: null, duracion_horas: null, rutas: rutas.map((r) => r.id) }
+  const p: ProductoEdit = { tipo: 'curso', titulo: '', resumen: '', descripcion: '', expositor: 'Mtra. Adriana Angélica Verde Rocha', precio_cent: 0, gratuito: 0, con_constancia: 0, fecha_evento: null, duracion_horas: null, examen_preguntas: 10, examen_minimo: 80, rutas: rutas.map((r) => r.id) }
   return pagina(c, 'Nuevo producto', <><h1>Nuevo producto</h1><Menu activo="/admin/productos" /><FormProducto p={p} rutas={rutas} /></>)
 })
 
@@ -289,9 +299,9 @@ admin.post('/productos/nuevo', async (c) => {
   let slug = slugDe(p.titulo)
   if (await c.env.DB.prepare('SELECT 1 FROM productos WHERE slug = ?').bind(slug).first()) slug = `${slug}-${Date.now().toString(36)}`
   const res = await c.env.DB.prepare(
-    `INSERT INTO productos (slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, publicado)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
-  ).bind(slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas).run()
+    `INSERT INTO productos (slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, publicado)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+  ).bind(slug, p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, p.examen_preguntas, p.examen_minimo).run()
   const id = Number(res.meta.last_row_id)
   await c.env.DB.batch(guardarRutas(c.env.DB, id, p.rutas))
   return c.redirect('/admin/productos')
@@ -300,7 +310,7 @@ admin.post('/productos/nuevo', async (c) => {
 admin.get('/productos/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const fila = await c.env.DB.prepare(
-    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, publicado FROM productos WHERE id = ?'
+    'SELECT id, slug, tipo, titulo, resumen, descripcion, expositor, precio_cent, gratuito, con_constancia, fecha_evento, duracion_horas, examen_preguntas, examen_minimo, publicado FROM productos WHERE id = ?'
   ).bind(id).first<Omit<ProductoEdit, 'rutas'>>()
   if (!fila) return pagina(c, 'No encontrado', <h1>Producto no encontrado</h1>, 404)
   const { results: rutas } = await leerRutas(c.env.DB)
@@ -321,8 +331,8 @@ admin.post('/productos/:id', async (c) => {
   if (actual.publicado && p.precio_cent === 0 && !p.gratuito) return fallo('Este producto está publicado: no puede quedar con precio $0 si no es gratuito.')
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE productos SET tipo = ?, titulo = ?, resumen = ?, descripcion = ?, expositor = ?, precio_cent = ?, gratuito = ?, con_constancia = ?, fecha_evento = ?, duracion_horas = ? WHERE id = ?`
-    ).bind(p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, id),
+      `UPDATE productos SET tipo = ?, titulo = ?, resumen = ?, descripcion = ?, expositor = ?, precio_cent = ?, gratuito = ?, con_constancia = ?, fecha_evento = ?, duracion_horas = ?, examen_preguntas = ?, examen_minimo = ? WHERE id = ?`
+    ).bind(p.tipo, p.titulo, p.resumen, p.descripcion, p.expositor, p.precio_cent, p.gratuito, p.con_constancia, p.fecha_evento, p.duracion_horas, p.examen_preguntas, p.examen_minimo, id),
     ...guardarRutas(c.env.DB, id, p.rutas),
   ])
   return c.redirect('/admin/productos')
@@ -330,29 +340,31 @@ admin.post('/productos/:id', async (c) => {
 
 // ---------- Simulador: banco de preguntas ----------
 
-type FilaPregunta = { id: number; tema: string; enunciado: string; opciones: string; correcta: number; explicacion: string; fuente: string; publicada: number }
+type FilaPregunta = { id: number; producto_id: number | null; curso?: string | null; tema: string; enunciado: string; opciones: string; correcta: number; explicacion: string; fuente: string; publicada: number }
 
 admin.get('/preguntas', async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT id, tema, enunciado, publicada FROM preguntas ORDER BY publicada, tema, id').all<FilaPregunta>()
+  const { results } = await c.env.DB.prepare(
+    'SELECT q.id, q.tema, q.enunciado, q.publicada, q.producto_id, p.titulo curso FROM preguntas q LEFT JOIN productos p ON p.id = q.producto_id ORDER BY q.producto_id IS NOT NULL, p.titulo, q.publicada, q.tema, q.id'
+  ).all<FilaPregunta>()
   const publicadas = results.filter((r) => r.publicada).length
   return pagina(
     c,
     'Simulador',
     <>
-      <h1>Banco de preguntas del simulador</h1>
+      <h1>Banco de preguntas</h1>
       <Menu activo="/admin/preguntas" />
-      <p>{publicadas} publicadas de {results.length}. Solo las publicadas aparecen en el simulador.</p>
+      <p>{publicadas} publicadas de {results.length}. Solo las publicadas se usan. Las preguntas del "Simulador general" aparecen en el simulador; las de un curso, solo en el examen de ese curso.</p>
       <p class="acciones">
         <a class="boton boton-chico" href="/admin/preguntas/nueva">Agregar pregunta</a>
         <a href="/herramientas/simulador">Ver el simulador</a>
       </p>
       <div class="tabla-scroll">
         <table class="tabla">
-          <thead><tr><th>Tema</th><th>Pregunta</th><th>Estado</th><th></th></tr></thead>
+          <thead><tr><th>Dónde se usa</th><th>Tema</th><th>Pregunta</th><th>Estado</th><th></th></tr></thead>
           <tbody>
             {results.map((r) => (
               <tr>
-                <td>{r.tema || '—'}</td><td>{r.enunciado}</td>
+                <td>{r.curso ? `Examen: ${r.curso}` : 'Simulador general'}</td><td>{r.tema || '—'}</td><td>{r.enunciado}</td>
                 <td>
                   <form method="post" action={`/admin/preguntas/${r.id}/publicar`}>
                     <input type="hidden" name="publicada" value={r.publicada ? '0' : '1'} />
@@ -375,12 +387,18 @@ admin.post('/preguntas/:id/publicar', async (c) => {
   return c.redirect('/admin/preguntas')
 })
 
-const FormPregunta = ({ p, error }: { p: Partial<FilaPregunta>; error?: string }) => {
+const FormPregunta = ({ p, cursos, error }: { p: Partial<FilaPregunta>; cursos: { id: number; titulo: string }[]; error?: string }) => {
   let ops: string[] = []
   try { ops = JSON.parse(p.opciones ?? '[]') } catch { ops = [] }
   return (
     <form method="post" action={p.id ? `/admin/preguntas/${p.id}` : '/admin/preguntas/nueva'} class="formulario formulario-ancho">
       {error && <p class="error">{error}</p>}
+      <label>¿Dónde se usa?
+        <select name="producto_id">
+          <option value="">Simulador general</option>
+          {cursos.map((k) => <option value={String(k.id)} selected={p.producto_id === k.id}>Examen del curso: {k.titulo}</option>)}
+        </select>
+      </label>
       <label>Tema<input name="tema" maxlength={60} value={p.tema ?? ''} placeholder="Ej. Avisos, Umbrales, Sanciones" /></label>
       <label>Pregunta<textarea name="enunciado" rows={3} required maxlength={1000}>{p.enunciado ?? ''}</textarea></label>
       <label>Opciones (una por renglón, de 2 a 5)<textarea name="opciones" rows={5} required maxlength={2000}>{ops.join('\n')}</textarea></label>
@@ -397,35 +415,46 @@ async function leerPregunta(c: any): Promise<{ p: Partial<FilaPregunta>; error?:
   const t = (k: string, max: number) => String(f[k] ?? '').trim().slice(0, max)
   const ops = String(f.opciones ?? '').split(/\r?\n/).map((o) => o.trim()).filter(Boolean).slice(0, 6)
   const correcta = Number(t('correcta', 3)) - 1
-  const p: Partial<FilaPregunta> = { tema: t('tema', 60), enunciado: t('enunciado', 1000), opciones: JSON.stringify(ops), correcta, explicacion: t('explicacion', 2000), fuente: t('fuente', 200) }
+  const prod = Number(t('producto_id', 10))
+  const p: Partial<FilaPregunta> = { producto_id: Number.isInteger(prod) && prod > 0 ? prod : null, tema: t('tema', 60), enunciado: t('enunciado', 1000), opciones: JSON.stringify(ops), correcta, explicacion: t('explicacion', 2000), fuente: t('fuente', 200) }
   if (!p.enunciado) return { p, error: 'Escribe la pregunta.' }
   if (ops.length < 2 || ops.length > 5) return { p, error: 'Escribe de 2 a 5 opciones, una por renglón.' }
   if (!Number.isInteger(correcta) || correcta < 0 || correcta >= ops.length) return { p, error: `La opción correcta debe ser un número del 1 al ${ops.length}.` }
   return { p }
 }
 
-admin.get('/preguntas/nueva', (c) => pagina(c, 'Nueva pregunta', <><h1>Nueva pregunta</h1><Menu activo="/admin/preguntas" /><FormPregunta p={{}} /></>))
+const cursosConConstancia = async (db: D1Database) =>
+  (await db.prepare('SELECT id, titulo FROM productos WHERE con_constancia = 1 ORDER BY titulo').all<{ id: number; titulo: string }>()).results
+
+admin.get('/preguntas/nueva', async (c) => {
+  const cursos = await cursosConConstancia(c.env.DB)
+  const pre = Number(c.req.query('curso'))
+  return pagina(c, 'Nueva pregunta', <><h1>Nueva pregunta</h1><Menu activo="/admin/preguntas" /><FormPregunta p={{ producto_id: Number.isInteger(pre) && pre > 0 ? pre : null }} cursos={cursos} /></>)
+})
 
 admin.post('/preguntas/nueva', async (c) => {
+  const cursos = await cursosConConstancia(c.env.DB)
   const { p, error } = await leerPregunta(c)
-  if (error) return pagina(c, 'Nueva pregunta', <><h1>Nueva pregunta</h1><Menu activo="/admin/preguntas" /><FormPregunta p={p} error={error} /></>, 400)
-  await c.env.DB.prepare('INSERT INTO preguntas (tema, enunciado, opciones, correcta, explicacion, fuente, publicada) VALUES (?, ?, ?, ?, ?, ?, 0)')
-    .bind(p.tema, p.enunciado, p.opciones, p.correcta, p.explicacion, p.fuente).run()
+  if (error) return pagina(c, 'Nueva pregunta', <><h1>Nueva pregunta</h1><Menu activo="/admin/preguntas" /><FormPregunta p={p} cursos={cursos} error={error} /></>, 400)
+  await c.env.DB.prepare('INSERT INTO preguntas (producto_id, tema, enunciado, opciones, correcta, explicacion, fuente, publicada) VALUES (?, ?, ?, ?, ?, ?, ?, 0)')
+    .bind(p.producto_id, p.tema, p.enunciado, p.opciones, p.correcta, p.explicacion, p.fuente).run()
   return c.redirect('/admin/preguntas')
 })
 
 admin.get('/preguntas/:id', async (c) => {
   const p = await c.env.DB.prepare('SELECT * FROM preguntas WHERE id = ?').bind(Number(c.req.param('id'))).first<FilaPregunta>()
   if (!p) return pagina(c, 'No encontrada', <h1>Pregunta no encontrada</h1>, 404)
-  return pagina(c, 'Editar pregunta', <><h1>Editar pregunta</h1><Menu activo="/admin/preguntas" /><FormPregunta p={p} /></>)
+  const cursos = await cursosConConstancia(c.env.DB)
+  return pagina(c, 'Editar pregunta', <><h1>Editar pregunta</h1><Menu activo="/admin/preguntas" /><FormPregunta p={p} cursos={cursos} /></>)
 })
 
 admin.post('/preguntas/:id', async (c) => {
   const id = Number(c.req.param('id'))
+  const cursos = await cursosConConstancia(c.env.DB)
   const { p, error } = await leerPregunta(c)
-  if (error) return pagina(c, 'Editar pregunta', <><h1>Editar pregunta</h1><Menu activo="/admin/preguntas" /><FormPregunta p={{ ...p, id }} error={error} /></>, 400)
-  await c.env.DB.prepare('UPDATE preguntas SET tema = ?, enunciado = ?, opciones = ?, correcta = ?, explicacion = ?, fuente = ? WHERE id = ?')
-    .bind(p.tema, p.enunciado, p.opciones, p.correcta, p.explicacion, p.fuente, id).run()
+  if (error) return pagina(c, 'Editar pregunta', <><h1>Editar pregunta</h1><Menu activo="/admin/preguntas" /><FormPregunta p={{ ...p, id }} cursos={cursos} error={error} /></>, 400)
+  await c.env.DB.prepare('UPDATE preguntas SET producto_id = ?, tema = ?, enunciado = ?, opciones = ?, correcta = ?, explicacion = ?, fuente = ? WHERE id = ?')
+    .bind(p.producto_id, p.tema, p.enunciado, p.opciones, p.correcta, p.explicacion, p.fuente, id).run()
   return c.redirect('/admin/preguntas')
 })
 
@@ -586,6 +615,14 @@ const pantallaLecciones = async (c: any, productoId: number, error?: string, bor
   if (!p) return pagina(c, 'No encontrado', <h1>Producto no encontrado</h1>, 404)
   const { results } = await c.env.DB.prepare('SELECT * FROM lecciones WHERE producto_id = ? ORDER BY orden, id').bind(productoId).all() as { results: FilaLeccion[] }
   const sigOrden = (results.reduce((m, l) => Math.max(m, l.orden), 0) || 0) + 1
+  const ex = await c.env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM preguntas WHERE producto_id = ?1 AND publicada = 1) pub,
+            (SELECT COUNT(*) FROM preguntas WHERE producto_id = ?1) tot,
+            (SELECT COUNT(DISTINCT usuario_id) FROM examenes_curso WHERE producto_id = ?1 AND aprobado = 1) aprobados,
+            (SELECT COUNT(*) FROM examenes_curso WHERE producto_id = ?1 AND terminado_en IS NOT NULL) intentos,
+            (SELECT COUNT(*) FROM constancias WHERE producto_id = ?1) constancias,
+            examen_preguntas, examen_minimo, con_constancia FROM productos WHERE id = ?1`
+  ).bind(productoId).first() as { pub: number; tot: number; aprobados: number; intentos: number; constancias: number; examen_preguntas: number; examen_minimo: number; con_constancia: number }
   return pagina(
     c,
     `Lecciones: ${p.titulo}`,
@@ -593,7 +630,16 @@ const pantallaLecciones = async (c: any, productoId: number, error?: string, bor
       <h1>Lecciones: {p.titulo}</h1>
       <Menu activo="/admin/productos" />
       {!streamConfigurado(c.env) && <p class="error">Cloudflare Stream todavía no está configurado: las lecciones se pueden capturar, pero los videos no se mostrarán hasta configurarlo.</p>}
-      <p class="acciones"><a href={`/aula/${p.slug}`}>Ver el aula como alumno</a><a href="/admin/productos">Volver a productos</a></p>
+      {ex.con_constancia ? (
+        <div class="indicadores">
+          <div><strong>{ex.pub} de {ex.tot}</strong><span>preguntas del examen publicadas</span></div>
+          <div><strong>{ex.examen_preguntas} · {ex.examen_minimo}%</strong><span>preguntas por examen · mínimo</span></div>
+          <div><strong>{ex.aprobados}</strong><span>aprobados ({ex.intentos} intentos)</span></div>
+          <div><strong>{ex.constancias}</strong><span>constancias emitidas</span></div>
+        </div>
+      ) : null}
+      {ex.con_constancia && ex.pub < ex.examen_preguntas ? <p class="error">El examen pide {ex.examen_preguntas} preguntas y hay {ex.pub} publicadas: se usarán las que haya. Agrega más para que cada intento sea distinto.</p> : null}
+      <p class="acciones"><a href={`/aula/${p.slug}`}>Ver el aula como alumno</a><a href={`/admin/preguntas/nueva?curso=${p.id}`}>Agregar pregunta al examen</a><a href="/admin/productos">Volver a productos</a></p>
       {results.length === 0 ? <p>Este producto todavía no tiene lecciones.</p> : (
         <div class="tabla-scroll">
           <table class="tabla">
