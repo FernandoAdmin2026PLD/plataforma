@@ -83,8 +83,17 @@ export async function pdfConstancia(d: DatosConstancia): Promise<Uint8Array> {
   pagina.drawText(etiqueta, { x: W - 50 - 78 + (78 - normal.widthOfTextAtSize(etiqueta, 7)) / 2, y: 136, size: 7, font: normal, color: GRIS })
 
   // Folio y verificación
-  const pie = limpio(normal, `Folio ${d.folio}  ·  Verifica esta constancia en ${d.urlVerificacion}`)
-  pagina.drawText(pie, { x: (W - normal.widthOfTextAtSize(pie, 8.5)) / 2, y: 46, size: 8.5, font: normal, color: GRIS })
+  // A la izquierda y sin invadir el QR (la URL puede ser larga).
+  const xPie = 52
+  const anchoPie = W - 34 - 16 - 78 - 14 - xPie
+  const linea = (texto: string, y: number, f: PDFFont, size: number) => {
+    const t = limpio(f, texto)
+    let s = size
+    while (f.widthOfTextAtSize(t, s) > anchoPie && s > 6) s -= 0.5
+    pagina.drawText(t, { x: xPie, y, size: s, font: f, color: GRIS })
+  }
+  linea(`Folio ${d.folio}`, 58, negrita, 8.5)
+  linea(`Verifica esta constancia en ${d.urlVerificacion}`, 46, normal, 8.5)
 
   return doc.save()
 }
